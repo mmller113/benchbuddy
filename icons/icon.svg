@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="BenchBuddy icon">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0b1120"/>
+    </linearGradient>
+    <linearGradient id="chipGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#141e33"/>
+    </linearGradient>
+    <linearGradient id="cyanGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark slate workbench tile -->
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="url(#bgGrad)" stroke="#334155" stroke-width="8"/>
+
+  <!-- Subtle PCB traces -->
+  <g stroke="#1e293b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M56 144 H104 L128 168"/>
+    <path d="M56 368 H104 L128 344"/>
+    <path d="M456 144 H408 L384 168"/>
+    <path d="M456 368 H408 L384 344"/>
+    <path d="M144 56 V96"/>
+    <path d="M368 56 V96"/>
+    <path d="M144 456 V416"/>
+    <path d="M368 456 V416"/>
+  </g>
+  <g fill="#334155">
+    <circle cx="56" cy="144" r="8"/>
+    <circle cx="56" cy="368" r="8"/>
+    <circle cx="456" cy="144" r="8"/>
+    <circle cx="456" cy="368" r="8"/>
+    <circle cx="144" cy="56" r="8"/>
+    <circle cx="368" cy="56" r="8"/>
+    <circle cx="144" cy="456" r="8"/>
+    <circle cx="368" cy="456" r="8"/>
+  </g>
+
+  <!-- Amber gold-plated IC pins (4 per side) -->
+  <g fill="url(#amberGrad)">
+    <!-- Top pins -->
+    <rect x="168" y="80" width="24" height="58" rx="7"/>
+    <rect x="218" y="80" width="24" height="58" rx="7"/>
+    <rect x="270" y="80" width="24" height="58" rx="7"/>
+    <rect x="320" y="80" width="24" height="58" rx="7"/>
+    <!-- Bottom pins -->
+    <rect x="168" y="374" width="24" height="58" rx="7"/>
+    <rect x="218" y="374" width="24" height="58" rx="7"/>
+    <rect x="270" y="374" width="24" height="58" rx="7"/>
+    <rect x="320" y="374" width="24" height="58" rx="7"/>
+    <!-- Left pins -->
+    <rect x="80" y="168" width="58" height="24" rx="7"/>
+    <rect x="80" y="218" width="58" height="24" rx="7"/>
+    <rect x="80" y="270" width="58" height="24" rx="7"/>
+    <rect x="80" y="320" width="58" height="24" rx="7"/>
+    <!-- Right pins -->
+    <rect x="374" y="168" width="58" height="24" rx="7"/>
+    <rect x="374" y="218" width="58" height="24" rx="7"/>
+    <rect x="374" y="270" width="58" height="24" rx="7"/>
+    <rect x="374" y="320" width="58" height="24" rx="7"/>
+  </g>
+
+  <!-- IC Package body -->
+  <rect x="132" y="132" width="248" height="248" rx="34" fill="url(#chipGrad)" stroke="url(#cyanGrad)" stroke-width="14"/>
+
+  <!-- Inner silicon die frame -->
+  <rect x="162" y="162" width="188" height="188" rx="18" fill="#0f172a" stroke="#334155" stroke-width="5"/>
+
+  <!-- Pin-1 orientation marker -->
+  <circle cx="188" cy="188" r="10" fill="#f59e0b"/>
+
+  <!-- Oscilloscope / continuity pulse + bold BB workbench mark -->
+  <path d="M180 286 H214 L232 238 L256 312 L278 260 L294 286 H332" fill="none" stroke="#38bdf8" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="218" y="182" width="110" height="32" rx="8" fill="#f8fafc"/>
+  <text x="273" y="206" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="900" font-size="25" letter-spacing="3" fill="#0f172a">BB</text>
+</svg>

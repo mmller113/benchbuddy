@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="BenchBuddy — Fast, offline-capable AI electronics workbench component triage and inventory catalog." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="BenchBuddy" />
+
+  <title>BenchBuddy — Workbench Component Triage</title>
+
+  <!-- Relative PWA manifest & icons (GitHub Pages subpath safe) -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+
+  <!-- Tailwind CSS CDN with offline-safe configuration guard -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      window.tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              'workbench-bg': '#0f172a',
+              'workbench-card': '#1e293b',
+              'workbench-text': '#f8fafc',
+              'workbench-amber': '#f59e0b',
+              'workbench-cyan': '#38bdf8'
+            },
+            fontFamily: {
+              mono: [
+                'JetBrains Mono',
+                'ui-monospace',
+                'SFMono-Regular',
+                'Menlo',
+                'Consolas',
+                'monospace'
+              ]
+            }
+          }
+        }
+      };
+    }
+  </script>
+
+  <!-- Custom Workbench Dark Mode styles (works both with and without Tailwind CDN) -->
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- JSZip for portable .zip backup export & import -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
+</head>
+<body class="bg-workbench-bg text-workbench-text min-h-screen antialiased" style="background-color:#0f172a;color:#f8fafc;">
+  <div id="offline-banner" class="hidden" role="status" aria-live="polite"></div>
+
+  <div id="app-root" class="min-h-screen flex flex-col">
+    <!-- Initial workbench skeleton replaced immediately when app.js boots -->
+    <header style="border-bottom:1px solid #1e293b;background-color:#0f172a;padding:14px 16px;">
+      <div style="max-width:1152px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="./icons/icon.svg" alt="" width="34" height="34" style="border-radius:8px;display:block;" />
+          <div>
+            <div style="font-size:1.125rem;font-weight:800;letter-spacing:-0.01em;color:#f8fafc;">BenchBuddy</div>
+            <div style="font-size:0.75rem;color:#94a3b8;">Loading workbench inventory&hellip;</div>
+          </div>
+        </div>
+        <div style="width:76px;height:28px;border-radius:999px;background:#1e293b;"></div>
+      </div>
+    </header>
+    <main style="max-width:1152px;width:100%;margin:0 auto;padding:20px 16px;flex:1;">
+      <div style="height:48px;border-radius:12px;background:#1e293b;margin-bottom:16px;opacity:0.7;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;">
+        <div style="height:172px;border-radius:16px;background:#1e293b;border:1px solid #334155;opacity:0.6;"></div>
+        <div style="height:172px;border-radius:16px;background:#1e293b;border:1px solid #334155;opacity:0.45;"></div>
+        <div style="height:172px;border-radius:16px;background:#1e293b;border:1px solid #334155;opacity:0.3;"></div>
+      </div>
+      <noscript>
+        <div style="margin-top:24px;padding:16px;border-radius:12px;background:#1e293b;border:1px solid #f59e0b;color:#f8fafc;">
+          <strong>JavaScript Required:</strong> BenchBuddy runs 100% locally in your browser using IndexedDB and requires JavaScript to be enabled.
+        </div>
+      </noscript>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+
+  <!-- PWA lifecycle, install prompt & network state bootstrap -->
+  <script>
+    (function () {
+      'use strict';
+
+      window.__benchbuddyInstallPrompt = null;
+
+      window.addEventListener('beforeinstallprompt', function (event) {
+        event.preventDefault();
+        window.__benchbuddyInstallPrompt = event;
+        window.dispatchEvent(
+          new CustomEvent('benchbuddy:install-available', {
+            detail: { promptEvent: event }
+          })
+        );
+      });
+
+      window.addEventListener('appinstalled', function () {
+        window.__benchbuddyInstallPrompt = null;
+        window.dispatchEvent(
+          new CustomEvent('benchbuddy:install-available', {
+            detail: { promptEvent: null, installed: true }
+          })
+        );
+      });
+
+      function notifyNetworkChange() {
+        window.dispatchEvent(
+          new CustomEvent('benchbuddy:network-change', {
+            detail: { online: navigator.onLine }
+          })
+        );
+      }
+
+      window.addEventListener('online', notifyNetworkChange);
+      window.addEventListener('offline', notifyNetworkChange);
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker
+            .register('./sw.js', { scope: './' })
+            .then(function (registration) {
+              function dispatchSwUpdate() {
+                window.dispatchEvent(
+                  new CustomEvent('benchbuddy:sw-update', {
+                    detail: { registration: registration }
+                  })
+                );
+              }
+
+              if (registration.waiting) {
+                dispatchSwUpdate();
+              }
+
+              registration.addEventListener('updatefound', function () {
+                var newWorker = registration.installing;
+                if (!newWorker) {
+                  return;
+                }
+                newWorker.addEventListener('statechange', function () {
+                  if (
+                    newWorker.state === 'installed' &&
+                    navigator.serviceWorker.controller
+                  ) {
+                    dispatchSwUpdate();
+                  }
+                });
+              });
+            })
+            .catch(function (err) {
+              console.warn('BenchBuddy SW registration skipped:', err);
+            });
+        });
+      }
+    })();
+  </script>
+
+  <!-- Main ES Module Application -->
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
