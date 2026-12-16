@@ -1779,6 +1779,72 @@ body {
   gap: 0.35rem;
 }
 
+/* Settings Model Picker & Live Discovery */
+.bb-select optgroup {
+  background-color: var(--bb-bg-deep);
+  color: var(--bb-cyan);
+  font-style: normal;
+  font-weight: 800;
+}
+
+.bb-select option {
+  background-color: var(--bb-surface);
+  color: var(--bb-text);
+  font-weight: 600;
+}
+
+.bb-model-picker-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bb-btn-load-models {
+  width: 100%;
+  min-height: 48px;
+  background: var(--bb-cyan-soft);
+  border-color: var(--bb-cyan-border);
+  color: #e0f2fe;
+  font-weight: 700;
+}
+
+.bb-btn-load-models:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: var(--bb-cyan);
+  color: #ffffff;
+}
+
+.bb-model-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--bb-radius-md);
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: 1px solid var(--bb-border);
+  background: var(--bb-bg-deep);
+  color: var(--bb-text-secondary);
+}
+
+.bb-model-status--ok {
+  background: rgba(6, 78, 59, 0.32);
+  border-color: var(--bb-keep-border);
+  color: #a7f3d0;
+}
+
+.bb-model-status--error {
+  background: rgba(127, 29, 29, 0.32);
+  border-color: var(--bb-toss-border);
+  color: #fecaca;
+}
+
+.bb-model-status-hint {
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.92;
+}
+
 /* Print friendliness for inventory reference */
 @media print {
   body {

@@ -112,8 +112,8 @@ Installing BenchBuddy as a Progressive Web App (PWA) gives it its own Home Scree
 1. Tap the **BenchBuddy** icon on your Pixel 9 Pro Home Screen to open the app.
 2. Tap the **Gear (Settings)** icon in the top-right header *(you will see a pulsing amber dot on the gear whenever no API key is configured yet)*.
 3. Tap the **Gemini API Key** field and paste your copied key from Part 2. *(Tap **Show/Hide** if you want to verify there are no stray spaces.)*
-4. Leave the **Model Selector** on **`gemini-2.5-flash`** (fast, multimodal, and great on the free tier).
-5. Tap **Save**, then tap **Test Connection**.
+4. Leave the **Model Selector** on **`gemini-3.5-flash-lite`** (fast, multimodal, and great on the free tier) — or tap **Load Models for My Key** to fetch the live list of every active Gemini model available for your API key.
+5. Tap **Save Settings** (or go straight to **Test Connection**, which automatically saves a working key and model).
 6. Within a couple of seconds, you should see a green success message confirming BenchBuddy can reach Gemini!
 
 ### Step 3: Google Pixel 9 Pro Macro Focus Photography Tips
@@ -178,10 +178,33 @@ Use whichever transfer method you like best:
 
 ---
 
-## Part 5 — Troubleshooting & FAQ
+## Part 5 — Updating BenchBuddy Later (GitHub Pages + Pixel 9 Pro)
+
+Whenever you get updated BenchBuddy files (for example, new features or updated Gemini model defaults), updating your live app takes under two minutes — still with **zero command-line tools**, and **without losing your saved inventory or API key**:
+
+### Step 1: Upload the Updated Files on GitHub (Windows Laptop)
+1. Open your `benchbuddy` repository on [https://github.com](https://github.com) in Chrome or Edge on your Windows laptop.
+2. Above the file list on the right side, click the **Add file** button -> choose **Upload files**.
+3. Open your updated BenchBuddy folder in Windows **File Explorer**, select the updated files (such as `vision.js`, `app.js`, `styles.css`, `sw.js`, `SETUP_GUIDE.md`, and `README.md` — or select all files), and **drag and drop** them onto GitHub's upload box.
+   *(GitHub automatically replaces the old files that have the same names.)*
+4. Scroll to the bottom, optionally type a short note like `Update Gemini models`, and click the green **Commit changes** button.
+
+### Step 2: Wait ~60 Seconds for GitHub Pages to Republish
+1. Wait about **60 seconds** while GitHub Pages publishes your updated files.
+2. *(Optional)* You can click the **Actions** tab at the top of your repository to watch the **`pages build and deployment`** circle turn into a green checkmark.
+
+### Step 3: Reload BenchBuddy on Your Google Pixel 9 Pro
+1. Open the **BenchBuddy** app on your **Google Pixel 9 Pro** (while connected to Wi-Fi or mobile data).
+2. BenchBuddy checks for updates automatically in the background. When the new version finishes downloading, a banner appears at the bottom saying **"A newer version of BenchBuddy is ready"** with a **Reload** button — tap **Reload**!
+3. If you don't see the Reload button right away, swipe BenchBuddy closed from your Android recent apps switcher and reopen it once (or open your GitHub Pages URL in Chrome and pull down to refresh).
+4. **Your data is safe:** Updating the app files on GitHub Pages never erases your IndexedDB inventory, saved photos, or Gemini API key. *(Exporting a quick `.zip` backup first is still a great habit!)*
+
+---
+
+## Part 6 — Troubleshooting & FAQ
 
 ### Does BenchBuddy work offline?
-**Yes!** After your first visit (or installing it on your Pixel 9 Pro), BenchBuddy caches its interface locally. Browsing your inventory, instant search & filtering, zooming into saved photos, editing notes/quantities, adding boards via **Manual Entry**, and exporting/importing `.zip` backups all work **100% offline**. Only **Analyze with Gemini** and **Test Connection** require an internet connection.
+**Yes!** After your first visit (or installing it on your Pixel 9 Pro), BenchBuddy caches its interface locally. Browsing your inventory, instant search & filtering, zooming into saved photos, editing notes/quantities, adding boards via **Manual Entry**, and exporting/importing `.zip` backups all work **100% offline**. Only **Analyze with Gemini**, **Load Models for My Key**, and **Test Connection** require an internet connection.
 
 ### What if a photo is slightly blurry or the chip markings are faded?
 BenchBuddy tells Gemini to give its best educated guess clearly in the summary rather than crashing or making up fake certainty. If a scan comes back uncertain:
@@ -190,15 +213,16 @@ BenchBuddy tells Gemini to give its best educated guess clearly in the summary r
 3. Add a **Back** photo if there are pin labels or silkscreen model numbers on the underside.
 4. Type or voice-dictate any text from the anti-static bag sticker into **Clue / Text on Bag**.
 
-### What if Google releases a newer Gemini model in the future?
+### What if Google releases a newer Gemini model (or retires an older one)?
 You never need to edit code or re-upload anything to GitHub!
 1. Tap the **Gear (Settings)** icon in BenchBuddy.
-2. Open the **Model Selector** dropdown and pick **Custom Model Override...**.
-3. Type the new Gemini model ID (for example, whatever newer Flash or Pro model Google AI Studio lists) and tap **Save**, then **Test Connection**.
+2. Tap **Load Models for My Key** right next to the Gemini Vision Model dropdown. BenchBuddy asks Google AI Studio live for every currently active Gemini model that works with your API key and adds them under **Active Models for Your Key** in the dropdown!
+3. Pick any active model from the list (or pick **Custom Model Override...** to type a model ID manually), then tap **Test Connection** to verify and save it.
 
-### Why am I seeing "Invalid API Key" or "Quota Exceeded"?
+### Why am I seeing "Invalid API Key", "Model Not Found (404)", or "Quota Exceeded"?
 * **Invalid API Key:** Open **Settings**, tap **Show/Hide** on your key, make sure there are no accidental spaces or missing characters, and re-paste cleanly from `https://aistudio.google.com/apikey`.
-* **Quota / Rate Limit Exceeded:** Google AI Studio's free tier has per-minute and daily request limits. Wait 60 seconds and try again, or switch to `gemini-2.5-flash` (which has a much higher free-tier allowance than `gemini-2.5-pro`).
+* **Model Not Found (HTTP 404):** Google periodically retires older preview or legacy Gemini models. Open **Settings**, switch to **`gemini-3.5-flash-lite`** (or tap **Load Models for My Key** to pick an active model), and tap **Test Connection**.
+* **Quota / Rate Limit Exceeded:** Google AI Studio's free tier has per-minute and daily request limits. Wait 60 seconds and try again, or switch to **`gemini-3.5-flash-lite`** (which offers the fastest speed and most generous free-tier allowance).
 
 ### Why are some letters and numbers missing from Sharpie IDs?
 Thick Sharpie ink bleeds on slick plastic anti-static bags, making characters like `0` and `O`, or `5` and `S`, impossible to tell apart months later. BenchBuddy uses a strict **25-character Sharpie-safe alphabet** (390,625 unique 4-character codes) that bans all 11 look-alike characters:

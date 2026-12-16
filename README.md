@@ -27,7 +27,7 @@
 
 * **Hosting:** 100% static files designed for **GitHub Pages** (`https://<username>.github.io/<repo-name>/`) using strictly relative paths (`./`) everywhere so subpath hosting works cleanly without 404s.
 * **Storage:** Browser IndexedDB (`BenchBuddyDB` / object store `parts`) for structured records and compressed JPEG data URLs; `localStorage` for API key and Gemini model preferences.
-* **AI Client:** Direct browser `POST` calls to `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with structured JSON output (`gemini-2.5-flash` default, `gemini-2.5-pro`, or custom model override).
+* **AI Client:** Direct browser `POST` calls to `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with structured JSON output (`gemini-3.5-flash-lite` default, `gemini-3.8-flash`, `gemini-3-flash-preview`, live **"Load Models for My Key"** discovery via `GET /v1beta/models`, or custom model override).
 * **Offline PWA:** Relative-path `manifest.json`, SVG + PNG icons (including maskable Android icon), and `sw.js` Service Worker caching core assets while never caching Gemini API traffic.
 * **Backup Engine:** Uses `JSZip` with a built-in pure-JavaScript ZIP fallback (`STORE` mode) for resilient offline export and import.
 
@@ -42,7 +42,7 @@ Project_BenchBuddy/
 ├── app.js              # Main UI controller, Sharpie-first search/filter, rapid-triage & modals
 ├── db.js               # IndexedDB CRUD layer (BenchBuddyDB) & Sharpie-safe ID generator
 ├── camera.js           # Dual-photo capture, 1600px Canvas JPEG compression & zoom lightbox
-├── vision.js           # Gemini Vision REST client, settings helpers & structured JSON parsing
+├── vision.js           # Gemini Vision REST client, live model discovery & structured JSON parsing
 ├── backup.js           # Portable .zip export & merge/replace import (JSZip + pure-JS fallback)
 ├── manifest.json       # Installable Android/Desktop PWA manifest (relative paths)
 ├── sw.js               # Offline-capable Service Worker (relative paths, bypasses Gemini API)

@@ -33,6 +33,7 @@ import {
   getModelConfig,
   setModelConfig,
   getSelectedModel,
+  listAvailableModels,
   testGeminiConnection,
   analyzeBoardImages,
   VisionError
@@ -109,6 +110,9 @@ const state = {
   settingsKeyDraft: '',
   settingsPreset: DEFAULT_MODEL,
   settingsCustomModel: '',
+  settingsLoadingModels: false,
+  settingsAvailableModels: [], // [{ id, displayName, description }]
+  settingsModelsStatus: null, // { ok, text, hint }
   settingsTesting: false,
   settingsTestResult: null, // { ok, text, hint }
   storageStats: null,
@@ -810,8 +814,14 @@ async function openModal(modalName, { partId = null } = {}) {
     const cfg = getModelConfig();
     state.settingsKeyDraft = getApiKey();
     state.settingsShowKey = false;
-    state.settingsPreset = cfg.preset || DEFAULT_MODEL;
     state.settingsCustomModel = cfg.customModel || '';
+    const loadedMatchesCustom =
+      cfg.preset === 'custom' &&
+      cfg.customModel &&
+      state.settingsAvailableModels.some((m) => m.id === cfg.customModel);
+    state.settingsPreset = loadedMatchesCustom ? cfg.customModel : cfg.preset || DEFAULT_MODEL;
+    state.settingsLoadingModels = false;
+    state.settingsModelsStatus = null;
     state.settingsTesting = false;
     state.settingsTestResult = null;
     state.storageStats = null;
@@ -855,21 +865,111 @@ function closeModal() {
   renderModal();
 }
 
+function resolveSettingsModelSelection(selectVal, customVal) {
+  const builtInIds = new Set(
+    PRESET_MODELS.filter((m) => m.id !== 'custom').map((m) => m.id)
+  );
+  const trimmedCustom = String(customVal || '').trim();
+
+  if (selectVal === 'custom') {
+    return {
+      preset: 'custom',
+      customModel: trimmedCustom,
+      effectiveModel: trimmedCustom || DEFAULT_MODEL
+    };
+  }
+
+  if (builtInIds.has(selectVal)) {
+    return {
+      preset: selectVal,
+      customModel: trimmedCustom,
+      effectiveModel: selectVal
+    };
+  }
+
+  // Dynamically loaded model from "Active Models for Your Key"
+  const loadedId = String(selectVal || '').trim() || DEFAULT_MODEL;
+  return {
+    preset: 'custom',
+    customModel: loadedId,
+    effectiveModel: loadedId
+  };
+}
+
+async function handleSettingsLoadModels() {
+  if (state.settingsLoadingModels) return;
+
+  const keyInput = document.getElementById('settings-api-key');
+  const presetSelect = document.getElementById('settings-model-preset');
+  const customInput = document.getElementById('settings-custom-model');
+
+  const keyVal = keyInput ? keyInput.value.trim() : state.settingsKeyDraft.trim();
+  if (presetSelect) state.settingsPreset = presetSelect.value;
+  if (customInput) state.settingsCustomModel = customInput.value.trim();
+  state.settingsKeyDraft = keyVal;
+
+  state.settingsLoadingModels = true;
+  state.settingsModelsStatus = null;
+  renderModal();
+
+  try {
+    const res = await listAvailableModels({ apiKey: keyVal || undefined });
+    const models = Array.isArray(res?.models) ? res.models : [];
+    state.settingsAvailableModels = models;
+
+    if (models.length === 0) {
+      state.settingsModelsStatus = {
+        ok: false,
+        text: 'No compatible Gemini Vision models were returned for this API key.',
+        hint: 'Try selecting Custom Model Override... or check your Google AI Studio project.'
+      };
+    } else {
+      // If user currently had a custom model typed that matches a loaded model, highlight it in the dropdown
+      if (
+        state.settingsPreset === 'custom' &&
+        state.settingsCustomModel &&
+        models.some((m) => m.id === state.settingsCustomModel)
+      ) {
+        state.settingsPreset = state.settingsCustomModel;
+      }
+      state.settingsModelsStatus = {
+        ok: true,
+        text: `Loaded ${models.length} active model${models.length === 1 ? '' : 's'} for your API key.`,
+        hint: 'Pick any model from "Active Models for Your Key" above, then tap Test Connection or Save Settings.'
+      };
+    }
+  } catch (err) {
+    state.settingsModelsStatus = {
+      ok: false,
+      text: err?.message || 'Could not load models for your API key.',
+      hint: err?.hint || ''
+    };
+  } finally {
+    state.settingsLoadingModels = false;
+    if (state.modal === 'settings') renderModal();
+  }
+}
+
 async function handleSettingsSave() {
   const keyInput = document.getElementById('settings-api-key');
   const presetSelect = document.getElementById('settings-model-preset');
   const customInput = document.getElementById('settings-custom-model');
 
   const keyVal = keyInput ? keyInput.value.trim() : state.settingsKeyDraft.trim();
-  const presetVal = presetSelect ? presetSelect.value : state.settingsPreset;
+  const selectVal = presetSelect ? presetSelect.value : state.settingsPreset;
   const customVal = customInput ? customInput.value.trim() : state.settingsCustomModel.trim();
+  const resolved = resolveSettingsModelSelection(selectVal, customVal);
 
   setApiKey(keyVal);
-  setModelConfig({ preset: presetVal, customModel: customVal });
+  setModelConfig({ preset: resolved.preset, customModel: resolved.customModel });
 
   state.settingsKeyDraft = getApiKey();
   const cfg = getModelConfig();
-  state.settingsPreset = cfg.preset;
+  const loadedMatches =
+    cfg.preset === 'custom' &&
+    cfg.customModel &&
+    state.settingsAvailableModels.some((m) => m.id === cfg.customModel);
+  state.settingsPreset = loadedMatches ? cfg.customModel : cfg.preset;
   state.settingsCustomModel = cfg.customModel;
 
   // Clear missing-key error on scan screen if key is now set
@@ -890,6 +990,8 @@ async function handleSettingsSave() {
 function handleSettingsClearKey() {
   setApiKey('');
   state.settingsKeyDraft = '';
+  state.settingsAvailableModels = [];
+  state.settingsModelsStatus = null;
   state.settingsTestResult = null;
   showToast('Gemini API key removed from this device.', { type: 'info' });
   renderApp();
@@ -902,14 +1004,15 @@ async function handleSettingsTestConnection() {
   const customInput = document.getElementById('settings-custom-model');
 
   const keyVal = keyInput ? keyInput.value.trim() : state.settingsKeyDraft.trim();
-  const presetVal = presetSelect ? presetSelect.value : state.settingsPreset;
+  const selectVal = presetSelect ? presetSelect.value : state.settingsPreset;
   const customVal = customInput ? customInput.value.trim() : state.settingsCustomModel.trim();
+  const resolved = resolveSettingsModelSelection(selectVal, customVal);
 
   state.settingsKeyDraft = keyVal;
-  state.settingsPreset = presetVal;
-  state.settingsCustomModel = customVal;
+  state.settingsPreset = selectVal;
+  state.settingsCustomModel = resolved.customModel;
 
-  const modelToTest = presetVal === 'custom' && customVal ? customVal : presetVal === 'custom' ? DEFAULT_MODEL : presetVal;
+  const modelToTest = resolved.effectiveModel;
 
   state.settingsTesting = true;
   state.settingsTestResult = null;
@@ -919,7 +1022,7 @@ async function handleSettingsTestConnection() {
     const res = await testGeminiConnection({ apiKey: keyVal, model: modelToTest });
     // Automatically persist valid key & model so user doesn't forget to click Save
     setApiKey(keyVal);
-    setModelConfig({ preset: presetVal, customModel: customVal });
+    setModelConfig({ preset: resolved.preset, customModel: resolved.customModel });
     if (state.analyzeError?.code === 'MISSING_KEY' || state.analyzeError?.code === 'INVALID_KEY') {
       state.analyzeError = null;
     }
@@ -1387,7 +1490,7 @@ function renderApiKeyHintBannerHtml(errorObj = null) {
       ${isKeyIssue ? `
         <ul style="margin:0.15rem 0 0;padding-left:1.15rem;font-size:0.86rem;display:flex;flex-direction:column;gap:0.25rem;">
           <li>Open <a class="bb-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> and sign in with Google.</li>
-          <li>Click <strong>Create API key</strong> (free tier works great with Gemini 2.5 Flash).</li>
+          <li>Click <strong>Create API key</strong> (free tier works great with Gemini 3.5 Flash-Lite).</li>
           <li>Tap <strong>Open Settings</strong> below and paste it — stored only on this device.</li>
         </ul>
         <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.25rem;">
@@ -1923,6 +2026,47 @@ function renderStorageSummaryHtml() {
   `;
 }
 
+function renderModelSelectOptionsHtml() {
+  const loaded = Array.isArray(state.settingsAvailableModels) ? state.settingsAvailableModels : [];
+  const customPreset = PRESET_MODELS.find((m) => m.id === 'custom') || {
+    id: 'custom',
+    label: 'Custom Model Override...'
+  };
+
+  if (loaded.length === 0) {
+    return PRESET_MODELS.map(
+      (m) =>
+        `<option value="${escapeHtml(m.id)}" ${state.settingsPreset === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
+    ).join('');
+  }
+
+  const loadedIds = new Set(loaded.map((m) => m.id));
+  const activeOptions = loaded
+    .map((m) => {
+      const display =
+        m.displayName && m.displayName.trim().toLowerCase() !== m.id.trim().toLowerCase()
+          ? `${m.displayName} (${m.id})`
+          : m.id;
+      return `<option value="${escapeHtml(m.id)}" ${state.settingsPreset === m.id ? 'selected' : ''}>${escapeHtml(display)}</option>`;
+    })
+    .join('');
+
+  const remainingPresets = PRESET_MODELS.filter((m) => m.id !== 'custom' && !loadedIds.has(m.id));
+  const presetGroup =
+    remainingPresets.length > 0
+      ? `<optgroup label="Built-in Presets">${remainingPresets
+          .map(
+            (m) =>
+              `<option value="${escapeHtml(m.id)}" ${state.settingsPreset === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
+          )
+          .join('')}</optgroup>`
+      : '';
+
+  const customOption = `<optgroup label="Manual Entry"><option value="custom" ${state.settingsPreset === 'custom' ? 'selected' : ''}>${escapeHtml(customPreset.label)}</option></optgroup>`;
+
+  return `<optgroup label="Active Models for Your Key">${activeOptions}</optgroup>${presetGroup}${customOption}`;
+}
+
 function renderSettingsModalHtml() {
   const showCustom = state.settingsPreset === 'custom';
   const hasSavedKey = hasApiKey();
@@ -1976,13 +2120,33 @@ function renderSettingsModalHtml() {
           </div>
 
           <div class="bb-field">
-            <label class="bb-label" for="settings-model-preset">Gemini Vision Model</label>
-            <select id="settings-model-preset" class="bb-select">
-              ${PRESET_MODELS.map(
-                (m) =>
-                  `<option value="${escapeHtml(m.id)}" ${state.settingsPreset === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
-              ).join('')}
-            </select>
+            <label class="bb-label" for="settings-model-preset">
+              <span>Gemini Vision Model</span>
+              ${state.settingsAvailableModels.length > 0
+                ? `<span style="font-size:0.75rem;color:#38bdf8;">${state.settingsAvailableModels.length} live models loaded</span>`
+                : ''}
+            </label>
+            <div class="bb-model-picker-stack">
+              <select id="settings-model-preset" class="bb-select">
+                ${renderModelSelectOptionsHtml()}
+              </select>
+              <button
+                type="button"
+                class="bb-btn bb-btn-load-models"
+                data-action="settings-load-models"
+                ${state.settingsLoadingModels || state.settingsTesting ? 'disabled' : ''}
+              >
+                ${state.settingsLoadingModels
+                  ? '<span class="bb-spinner"></span><span>Loading active models&hellip;</span>'
+                  : `${ICONS.refresh}<span>Load Models for My Key</span>`}
+              </button>
+              ${state.settingsModelsStatus ? `
+                <div class="bb-model-status ${state.settingsModelsStatus.ok ? 'bb-model-status--ok' : 'bb-model-status--error'}" role="status">
+                  <span>${escapeHtml(state.settingsModelsStatus.text)}</span>
+                  ${state.settingsModelsStatus.hint ? `<span class="bb-model-status-hint">${escapeHtml(state.settingsModelsStatus.hint)}</span>` : ''}
+                </div>
+              ` : ''}
+            </div>
           </div>
 
           ${showCustom ? `
@@ -1993,7 +2157,7 @@ function renderSettingsModalHtml() {
                 type="text"
                 class="bb-input bb-input--mono"
                 value="${escapeHtml(state.settingsCustomModel)}"
-                placeholder="e.g., gemini-2.5-flash"
+                placeholder="e.g., gemini-3.5-flash-lite"
                 autocomplete="off"
                 spellcheck="false"
               />
@@ -2168,7 +2332,7 @@ function renderHelpModalHtml() {
             <ol>
               <li>Open <a class="bb-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> and sign in with Google.</li>
               <li>Click <strong>Create API key</strong> and copy it.</li>
-              <li>Tap the <strong>Gear (Settings)</strong> icon, paste your key, and tap <strong>Test Connection</strong>. Your key never leaves this device except to call Gemini.</li>
+              <li>Tap the <strong>Gear (Settings)</strong> icon, paste your key, keep <strong>Gemini 3.5 Flash-Lite</strong> (or tap <strong>Load Models for My Key</strong> to see all active models on your account), and tap <strong>Test Connection</strong>. Your key never leaves this device except to call Gemini.</li>
             </ol>
             <div style="margin-top:0.65rem;">
               <button type="button" class="bb-btn bb-btn-amber bb-btn-sm" data-action="open-settings">
@@ -2539,6 +2703,9 @@ function attachEventListeners() {
         renderModal();
         break;
       }
+      case 'settings-load-models':
+        await handleSettingsLoadModels();
+        break;
       case 'settings-save':
         await handleSettingsSave();
         break;

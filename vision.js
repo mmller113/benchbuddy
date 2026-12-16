@@ -8,13 +8,17 @@ import { dataUrlToBase64 } from './camera.js';
 export const API_KEY_STORAGE_KEY = 'benchbuddy_gemini_api_key';
 export const MODEL_STORAGE_KEY = 'benchbuddy_gemini_model';
 export const CUSTOM_MODEL_STORAGE_KEY = 'benchbuddy_gemini_custom_model';
-export const DEFAULT_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 export const PRESET_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recommended — Fast & Free Tier)' },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Higher Detail)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Recommended — Fast & Free Tier)' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Higher Detail)' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
   { id: 'custom', label: 'Custom Model Override...' }
 ];
+
+const DEPRECATED_PRESET_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.5-pro']);
+const EXCLUDED_MODEL_PATTERN = /(^|[-_])(embedding|embed|aqa|imagen|veo|tts|robotics|computer-use|audio-only|native-audio|dialog|live)([-_]|$)/i;
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const TEST_TIMEOUT_MS = 15000;
@@ -143,17 +147,24 @@ function normalizeModelName(raw) {
 export function getModelConfig() {
   const validPresetIds = new Set(PRESET_MODELS.map((m) => m.id));
   const rawPreset = readStorage(MODEL_STORAGE_KEY).trim();
+  const normalizedRawPreset = normalizeModelName(rawPreset);
   const customModel = normalizeModelName(readStorage(CUSTOM_MODEL_STORAGE_KEY));
 
   let preset = DEFAULT_MODEL;
-  if (validPresetIds.has(rawPreset)) {
+  let effectiveCustom = customModel;
+
+  if (DEPRECATED_PRESET_MODELS.has(normalizedRawPreset)) {
+    // Automatically migrate retired Gemini 2.5 preset selections to the new default
+    preset = DEFAULT_MODEL;
+    writeStorage(MODEL_STORAGE_KEY, DEFAULT_MODEL);
+  } else if (validPresetIds.has(rawPreset)) {
     preset = rawPreset;
   } else if (rawPreset) {
     // Legacy or direct custom model saved under MODEL_STORAGE_KEY
     preset = 'custom';
+    effectiveCustom = customModel || normalizedRawPreset;
   }
 
-  const effectiveCustom = customModel || (!validPresetIds.has(rawPreset) ? normalizeModelName(rawPreset) : '');
   const effectiveModel =
     preset === 'custom'
       ? effectiveCustom || DEFAULT_MODEL
@@ -266,7 +277,7 @@ async function postToGemini({ apiKey, model, body, timeoutMs }) {
       throw new VisionError(
         'NETWORK',
         'Gemini took too long to respond and the request timed out.',
-        { hint: 'Check your connection and try again, or switch to Gemini 2.5 Flash for faster responses.' }
+        { hint: 'Check your connection and try again, or switch to Gemini 3.5 Flash-Lite for faster responses.' }
       );
     }
     if (isBrowserOffline()) {
@@ -310,12 +321,15 @@ async function postToGemini({ apiKey, model, body, timeoutMs }) {
     }
 
     if (status === 404) {
+      const detail = apiMessage
+        ? `Model "${effectiveModel}" is unavailable: ${apiMessage}`
+        : `Model "${effectiveModel}" was not found or is unavailable for this API key.`;
       throw new VisionError(
         'MODEL_NOT_FOUND',
-        `Model "${effectiveModel}" was not found or is unavailable for this API key.`,
+        detail,
         {
           status,
-          hint: 'Open Settings and switch back to Gemini 2.5 Flash or verify your custom model ID.'
+          hint: 'Open Settings, switch to Gemini 3.5 Flash-Lite, or tap "Load Models for My Key" to pick an active model.'
         }
       );
     }
@@ -326,7 +340,7 @@ async function postToGemini({ apiKey, model, body, timeoutMs }) {
         'Gemini rate limit or quota reached.',
         {
           status,
-          hint: 'Wait 30–60 seconds and retry, or switch to Gemini 2.5 Flash for a higher free-tier limit.'
+          hint: 'Wait 30–60 seconds and retry, or switch to Gemini 3.5 Flash-Lite for a higher free-tier limit.'
         }
       );
     }
@@ -396,6 +410,174 @@ export async function testGeminiConnection({ apiKey, model } = {}) {
 }
 
 /**
+ * Computes sort priority so Flash / Flash-Lite models appear first, followed by other Gemini models.
+ * @param {string} id
+ * @returns {number}
+ */
+function getModelSortRank(id) {
+  const lower = id.toLowerCase();
+  if (lower === DEFAULT_MODEL) return 0;
+  if (lower.includes('flash-lite') || lower.includes('flash_lite')) return 1;
+  if (lower.includes('flash')) return 2;
+  if (lower.includes('pro')) return 3;
+  return 4;
+}
+
+/**
+ * Lists active Gemini models available for the user's API key that support generateContent.
+ * Filters out non-chat/utility models and sorts Flash / Flash-Lite models first.
+ *
+ * @param {{ apiKey?: string }} [options]
+ * @returns {Promise<{ models: Array<{ id: string, displayName: string, description: string }>, rawCount: number }>}
+ */
+export async function listAvailableModels({ apiKey } = {}) {
+  const cleanKey = apiKey !== undefined ? String(apiKey).trim() : getApiKey();
+  if (!cleanKey) {
+    throw new VisionError(
+      'MISSING_KEY',
+      'No Gemini API key is configured yet.',
+      { hint: 'Open Settings (Gear icon) and paste your free Google AI Studio API key.' }
+    );
+  }
+
+  if (isBrowserOffline()) {
+    throw new VisionError(
+      'OFFLINE',
+      'You appear to be offline.',
+      { hint: 'Reconnect to Wi-Fi or mobile data to load available models for your key.' }
+    );
+  }
+
+  const endpoint = `${GEMINI_API_BASE}?key=${encodeURIComponent(cleanKey)}&pageSize=100`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timeoutId = null;
+
+  if (controller) {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+    }, TEST_TIMEOUT_MS);
+  }
+
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'GET',
+      signal: controller ? controller.signal : undefined
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new VisionError(
+        'NETWORK',
+        'Timed out while loading available models from Gemini.',
+        { hint: 'Check your connection and tap "Load Models for My Key" again.' }
+      );
+    }
+    if (isBrowserOffline()) {
+      throw new VisionError(
+        'OFFLINE',
+        'Lost internet connection while loading Gemini models.',
+        { hint: 'Reconnect to the internet and try again.' }
+      );
+    }
+    throw new VisionError(
+      'NETWORK',
+      'Network error while reaching the Gemini API.',
+      { hint: 'Check your Wi-Fi/cellular connection or firewall and try again.' }
+    );
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const status = response.status;
+    const apiMessage = scrubKey(payload?.error?.message || '', cleanKey);
+
+    if (status === 400 || status === 401 || status === 403) {
+      throw new VisionError(
+        'INVALID_KEY',
+        apiMessage || 'Your Gemini API key was rejected or is invalid.',
+        {
+          status,
+          hint: 'Double-check your API key in Settings (aistudio.google.com/apikey) with no extra spaces.'
+        }
+      );
+    }
+
+    if (status === 429) {
+      throw new VisionError(
+        'QUOTA',
+        apiMessage || 'Gemini rate limit or quota reached.',
+        {
+          status,
+          hint: 'Wait 30–60 seconds and try loading models again.'
+        }
+      );
+    }
+
+    throw new VisionError(
+      'API_ERROR',
+      apiMessage || `Gemini API returned HTTP ${status} while listing models.`,
+      {
+        status,
+        hint: 'Google AI services may be temporarily busy. Please try again in a moment.'
+      }
+    );
+  }
+
+  if (!payload || typeof payload !== 'object') {
+    throw new VisionError(
+      'PARSE_ERROR',
+      'Received an empty or invalid model list from Gemini.',
+      { hint: 'Try tapping "Load Models for My Key" again.' }
+    );
+  }
+
+  const rawModels = Array.isArray(payload.models) ? payload.models : [];
+  const seen = new Set();
+  const filtered = [];
+
+  for (const entry of rawModels) {
+    if (!entry || typeof entry !== 'object') continue;
+    const methods = Array.isArray(entry.supportedGenerationMethods) ? entry.supportedGenerationMethods : [];
+    if (!methods.includes('generateContent')) continue;
+
+    const id = normalizeModelName(entry.name);
+    if (!id || !/^gemini-/i.test(id)) continue;
+    if (EXCLUDED_MODEL_PATTERN.test(id)) continue;
+
+    const displayName = String(entry.displayName || id).trim();
+    const description = String(entry.description || '').trim();
+    if (/\baudio[- ]only\b/i.test(displayName)) continue;
+
+    const dedupeKey = id.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    filtered.push({ id, displayName, description });
+  }
+
+  filtered.sort((a, b) => {
+    const rankDiff = getModelSortRank(a.id) - getModelSortRank(b.id);
+    if (rankDiff !== 0) return rankDiff;
+    return b.id.localeCompare(a.id, undefined, { numeric: true, sensitivity: 'base' });
+  });
+
+  return {
+    models: filtered,
+    rawCount: rawModels.length
+  };
+}
+
+/**
  * Extracts text content from a Gemini generateContent response, skipping internal thought parts.
  * @param {object} payload
  * @returns {string}
@@ -456,7 +638,7 @@ function parseStructuredJson(rawText) {
     throw new VisionError(
       'PARSE_ERROR',
       'Gemini returned blank text instead of JSON.',
-      { hint: 'Try scanning again or switch to Gemini 2.5 Flash.' }
+      { hint: 'Try scanning again or switch to Gemini 3.5 Flash-Lite.' }
     );
   }
 
