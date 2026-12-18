@@ -4,7 +4,7 @@
  * Never intercepts or caches Gemini API requests (generativelanguage.googleapis.com).
  */
 
-const CACHE_NAME = 'benchbuddy-cache-v1';
+const CACHE_NAME = 'benchbuddy-cache-v2.0';
 const CDN_CACHE_NAME = 'benchbuddy-cdn-v1';
 const ALLOWED_CACHES = new Set([CACHE_NAME, CDN_CACHE_NAME]);
 
@@ -14,6 +14,7 @@ const CORE_ASSETS = [
   './styles.css',
   './app.js',
   './db.js',
+  './export.js',
   './backup.js',
   './camera.js',
   './vision.js',
@@ -31,17 +32,20 @@ const RUNTIME_CDN_HOSTS = new Set([
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      try {
-        await cache.addAll(CORE_ASSETS);
-      } catch (_err) {
-        // Fallback: cache each core asset individually so one transient failure
-        // never blocks the rest of the offline shell from caching.
-        await Promise.allSettled(
-          CORE_ASSETS.map((asset) => cache.add(asset))
-        );
-      }
-    })
+    caches
+      .open(CACHE_NAME)
+      .then(async (cache) => {
+        try {
+          await cache.addAll(CORE_ASSETS);
+        } catch (_err) {
+          // Fallback: cache each core asset individually so one transient failure
+          // never blocks the rest of the offline shell from caching.
+          await Promise.allSettled(
+            CORE_ASSETS.map((asset) => cache.add(asset))
+          );
+        }
+      })
+      .then(() => self.skipWaiting())
   );
 });
 

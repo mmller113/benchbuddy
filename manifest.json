@@ -1,7 +1,7 @@
 {
-  "name": "BenchBuddy — Workbench Component Triage",
+  "name": "BenchBuddy v2.0 — Workbench Triage & Bin Organizer",
   "short_name": "BenchBuddy",
-  "description": "Fast, offline-capable AI electronics workbench component triage and inventory catalog.",
+  "description": "Fast, offline-capable AI electronics workbench triage, sequential bin & bag organizer, and AI project inventory export.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

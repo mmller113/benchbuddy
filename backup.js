@@ -1,5 +1,5 @@
 /**
- * BenchBuddy — Portable `.zip` Backup & Restore Engine
+ * BenchBuddy v2.0 — Portable `.zip` Full Vault Backup & Restore Engine
  *
  * Uses `window.JSZip` when available and includes a 100% RFC-compliant
  * pure-JS ZIP (STORE + optional native DecompressionStream DEFLATE reader)
@@ -7,12 +7,15 @@
  */
 
 import {
+  APP_VERSION,
+  DEFAULT_BIN,
   getAllParts,
   getExistingIds,
   savePartsBulk,
   normalizePart,
-  isValidSharpieId,
-  generateUniqueSharpieId,
+  isValidPartId,
+  formatPartId,
+  formatBinNumber,
 } from './db.js';
 
 const textEncoder = new TextEncoder();
@@ -437,7 +440,7 @@ export async function parseZipBlob(blob) {
 }
 
 // ---------------------------------------------------------------------------
-// Backup Export, Inspection & Import
+// Backup Export, Inspection & Import (BenchBuddy v2.0)
 // ---------------------------------------------------------------------------
 
 /**
@@ -487,8 +490,8 @@ function triggerBrowserDownload(blob, filename) {
 }
 
 /**
- * Exports all parts in IndexedDB to a portable `.zip` backup containing
- * human-readable `inventory.json` and binary `images/{ID}_front.jpg` / `images/{ID}_back.jpg`.
+ * Exports all parts in `BenchBuddyDB_v2` to a portable `.zip` backup containing
+ * human-readable v2 `inventory.json` and binary `images/{id}_front.jpg` / `images/{id}_back.jpg`.
  *
  * @returns {Promise<{ filename: string, partCount: number, imageCount: number, byteSize: number, blob: Blob }>}
  */
@@ -525,8 +528,9 @@ export async function exportBackupZip() {
   }
 
   const manifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     app: 'BenchBuddy',
+    appVersion: APP_VERSION,
     exportedAt: now.toISOString(),
     count: exportedParts.length,
     parts: exportedParts,
@@ -561,7 +565,7 @@ export async function exportBackupZip() {
   }
 
   const dateStamp = formatLocalDateStamp(now);
-  const filename = `BenchBuddy_Backup_${dateStamp}_${parts.length}parts.zip`;
+  const filename = `BenchBuddy_v2_Backup_${dateStamp}_${parts.length}parts.zip`;
 
   triggerBrowserDownload(blob, filename);
 
@@ -601,7 +605,6 @@ async function readZipEntriesMap(fileOrBlob) {
       await Promise.all(tasks);
       return fileMap;
     } catch (jszipErr) {
-      // Fall back to pure-JS parser if JSZip fails unexpectedly
       try {
         const parsed = await parseZipBlob(fileOrBlob);
         for (const entry of parsed) {
@@ -665,11 +668,32 @@ function lookupImageBytes(fileMap, basePrefix, explicitPath, candidateIds, side)
 }
 
 /**
+ * Checks whether a raw ID string/number represents a valid numeric Part ID (`1..9999`),
+ * rejecting legacy alphanumeric IDs like `'K7M4'`.
+ * @param {unknown} rawId
+ * @returns {string}
+ */
+function parseNumericBackupId(rawId) {
+  if (typeof rawId === 'number') {
+    return formatPartId(rawId);
+  }
+  if (typeof rawId === 'string') {
+    const trimmed = rawId.trim();
+    if (/^#?\d{1,4}$/.test(trimmed)) {
+      return formatPartId(trimmed);
+    }
+  }
+  return '';
+}
+
+/**
  * Inspects a `.zip` backup file without modifying IndexedDB.
- * Parses `inventory.json`, reconstructs embedded images, and normalizes all parts.
+ * Parses `inventory.json`, reconstructs embedded images, and normalizes all parts
+ * to the BenchBuddy v2.0 schema (safely upgrading any missing `binNumber` to `'01'`
+ * and assigning non-colliding sequential 4-digit IDs for legacy/invalid IDs).
  *
  * @param {Blob | File | ArrayBuffer | Uint8Array} fileOrBlob
- * @returns {Promise<{ count: number, exportedAt: string | null, imageCount: number, parts: object[] }>}
+ * @returns {Promise<{ count: number, exportedAt: string | null, schemaVersion: number, imageCount: number, parts: object[] }>}
  */
 export async function inspectBackupZip(fileOrBlob) {
   if (!fileOrBlob) {
@@ -710,36 +734,85 @@ export async function inspectBackupZip(fileOrBlob) {
 
   let rawParts;
   let exportedAt = null;
+  let schemaVersion = 2;
 
   if (Array.isArray(parsedJson)) {
     rawParts = parsedJson;
+    schemaVersion = 1;
   } else if (parsedJson && typeof parsedJson === 'object' && Array.isArray(parsedJson.parts)) {
     rawParts = parsedJson.parts;
     if (typeof parsedJson.exportedAt === 'string' && parsedJson.exportedAt.trim()) {
       exportedAt = parsedJson.exportedAt.trim();
     }
+    if (typeof parsedJson.schemaVersion === 'number') {
+      schemaVersion = parsedJson.schemaVersion;
+    }
   } else {
     throw new Error('Invalid BenchBuddy backup: inventory.json does not contain a parts array.');
   }
 
+  // Track already-claimed numeric IDs (from DB + valid entries in this backup)
+  // so legacy/missing IDs receive collision-free sequential 4-digit IDs.
+  const reservedIds = new Set();
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const dbIds = await getExistingIds();
+      for (const id of dbIds) {
+        if (isValidPartId(id)) reservedIds.add(id);
+      }
+    } catch {
+      // Allow inspection in environments without IndexedDB
+    }
+  }
+
+  for (const raw of rawParts) {
+    if (!raw || typeof raw !== 'object') continue;
+    const validId = parseNumericBackupId(raw.id);
+    if (isValidPartId(validId)) {
+      reservedIds.add(validId);
+    }
+  }
+
+  let nextSeq = 0;
+  for (const id of reservedIds) {
+    const n = Number(id);
+    if (n > nextSeq) nextSeq = n;
+  }
+
   const parts = [];
-  const usedIds = new Set();
+  const usedInBackup = new Set();
   let imageCount = 0;
 
   for (const raw of rawParts) {
     if (!raw || typeof raw !== 'object') continue;
 
-    const origId = typeof raw.id === 'string' ? raw.id.trim().toUpperCase() : '';
+    const origId = raw.id !== undefined && raw.id !== null ? String(raw.id).trim() : '';
+    const parsedNumericId = parseNumericBackupId(raw.id);
     let finalId;
 
-    if (isValidSharpieId(origId)) {
-      finalId = origId;
+    if (isValidPartId(parsedNumericId) && !usedInBackup.has(parsedNumericId)) {
+      finalId = parsedNumericId;
     } else {
-      finalId = await generateUniqueSharpieId(usedIds);
+      do {
+        nextSeq += 1;
+        if (nextSeq > 9999) {
+          throw new Error('Backup exceeds maximum sequential Part ID limit (#9999).');
+        }
+        finalId = String(nextSeq).padStart(4, '0');
+      } while (reservedIds.has(finalId) || usedInBackup.has(finalId));
+      reservedIds.add(finalId);
     }
-    usedIds.add(finalId);
+    usedInBackup.add(finalId);
 
-    const candidateIds = origId && origId !== finalId ? [origId, finalId] : [finalId];
+    const candidateIds = [];
+    if (origId) {
+      candidateIds.push(origId);
+      const upperOrig = origId.toUpperCase();
+      if (upperOrig !== origId) candidateIds.push(upperOrig);
+    }
+    if (!candidateIds.includes(finalId)) {
+      candidateIds.push(finalId);
+    }
 
     // Reconstruct front image
     let frontImageDataUrl = '';
@@ -781,9 +854,15 @@ export async function inspectBackupZip(fileOrBlob) {
       imageCount++;
     }
 
+    const binNumber =
+      raw.binNumber !== undefined && raw.binNumber !== null && String(raw.binNumber).trim() !== ''
+        ? formatBinNumber(raw.binNumber)
+        : DEFAULT_BIN;
+
     const normalized = normalizePart({
       ...raw,
       id: finalId,
+      binNumber,
       frontImageDataUrl,
       backImageDataUrl,
     });
@@ -794,13 +873,14 @@ export async function inspectBackupZip(fileOrBlob) {
   return {
     count: parts.length,
     exportedAt,
+    schemaVersion,
     imageCount,
     parts,
   };
 }
 
 /**
- * Imports parts from a `.zip` backup file into IndexedDB.
+ * Imports parts from a `.zip` backup file into `BenchBuddyDB_v2`.
  *
  * @param {Blob | File | ArrayBuffer | Uint8Array} fileOrBlob
  * @param {'merge' | 'replace'} [mode='merge']

@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
-  <meta name="description" content="BenchBuddy — Fast, offline-capable AI electronics workbench component triage and inventory catalog." />
+  <meta name="description" content="BenchBuddy v2.0 — Fast, offline-capable AI electronics workbench triage, sequential bin &amp; bag organizer, and AI project inventory export." />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="BenchBuddy" />
 
-  <title>BenchBuddy — Workbench Component Triage</title>
+  <title>BenchBuddy v2.0 — Workbench Triage &amp; Bin Organizer</title>
 
   <!-- Relative PWA manifest & icons (GitHub Pages subpath safe) -->
   <link rel="manifest" href="./manifest.json" />
@@ -65,8 +65,11 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <img src="./icons/icon.svg" alt="" width="34" height="34" style="border-radius:8px;display:block;" />
           <div>
-            <div style="font-size:1.125rem;font-weight:800;letter-spacing:-0.01em;color:#f8fafc;">BenchBuddy</div>
-            <div style="font-size:0.75rem;color:#94a3b8;">Loading workbench inventory&hellip;</div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:1.125rem;font-weight:800;letter-spacing:-0.01em;color:#f8fafc;">BenchBuddy</span>
+              <span style="font-size:0.7rem;font-weight:800;letter-spacing:0.04em;color:#0f172a;background:#38bdf8;padding:2px 7px;border-radius:999px;">v2.0</span>
+            </div>
+            <div style="font-size:0.75rem;color:#94a3b8;">Loading workbench bins &amp; inventory&hellip;</div>
           </div>
         </div>
         <div style="width:76px;height:28px;border-radius:999px;background:#1e293b;"></div>
@@ -128,6 +131,16 @@
       window.addEventListener('offline', notifyNetworkChange);
 
       if ('serviceWorker' in navigator) {
+        var hadController = Boolean(navigator.serviceWorker.controller);
+
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || window.__benchbuddySwReloading) {
+            return;
+          }
+          window.__benchbuddySwReloading = true;
+          window.location.reload();
+        });
+
         window.addEventListener('load', function () {
           navigator.serviceWorker
             .register('./sw.js', { scope: './' })

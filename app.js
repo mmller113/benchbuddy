@@ -1,16 +1,33 @@
 import {
+  APP_VERSION,
   CATEGORIES,
   VERDICTS,
-  SHARPIE_ALPHABET,
+  STATUS_TAGS,
   getAllParts,
   getPart,
   savePart,
   deletePart,
-  generateUniqueSharpieId,
-  isValidSharpieId,
-  sanitizeSharpieId,
+  factoryResetAllData,
+  getNextSequentialPartId,
+  formatPartId,
+  isValidPartId,
+  sanitizePartIdInput,
+  formatBinNumber,
+  isValidBinNumber,
+  getLastBin,
+  setLastBin,
+  getEffectiveStatus,
+  getExistingIds,
   getStorageStats
 } from './db.js';
+
+import {
+  filterAndSortForAiExport,
+  generateInventoryMarkdown,
+  downloadInventoryMarkdown,
+  copyInventoryMarkdownToClipboard,
+  downloadInventoryCsv
+} from './export.js';
 
 import {
   exportBackupZip,
@@ -40,11 +57,8 @@ import {
 } from './vision.js';
 
 // ============================================================================
-// Constants & Icons
+// Icons
 // ============================================================================
-
-const BANNED_SHARPIE_CHARS = ['0', 'O', '1', 'I', 'L', '2', 'Z', '5', 'S', '8', 'B'];
-const BANNED_SHARPIE_SET = new Set(BANNED_SHARPIE_CHARS);
 
 const ICONS = {
   chip: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>`,
@@ -60,6 +74,8 @@ const ICONS = {
   trash: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
   back: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>`,
   sparkles: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>`,
+  fileText: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>`,
+  copy: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
   refresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
   bolt: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
   download: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
@@ -68,7 +84,8 @@ const ICONS = {
   eye: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
   eyeOff: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>`,
   install: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/><path d="M12 7v6m0 0-2.5-2.5M12 13l2.5-2.5"/></svg>`,
-  offline: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`
+  offline: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`,
+  warning: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`
 };
 
 // ============================================================================
@@ -81,10 +98,12 @@ const state = {
   view: 'home', // 'home' | 'scan' | 'detail'
   selectedPartId: null,
 
-  // Home filters
+  // Home filters & sorting
   searchQuery: '',
+  binFilter: 'ALL', // 'ALL' | '01'..'99'
   verdictFilter: 'ALL', // 'ALL' | 'KEEP' | 'MAYBE' | 'TOSS'
   categoryFilter: 'ALL',
+  sortBy: 'bin-part', // 'bin-part' | 'part-asc' | 'newest'
 
   // Scan / Review / Edit draft
   scanStep: 'capture', // 'capture' | 'review'
@@ -95,15 +114,19 @@ const state = {
   clueInput: '',
   analyzing: false,
   analyzeError: null, // { code, message, hint }
-  draft: null, // full editable part draft
+  draft: null, // full editable v2 part draft
   editingIdMode: false,
   idInputRaw: '',
   idInputFeedback: '',
   saving: false,
 
   // Modals
-  modal: null, // null | 'settings' | 'backup' | 'help' | 'confirm-delete'
+  modal: null, // null | 'ai-export' | 'settings' | 'backup' | 'help' | 'confirm-delete'
   deleteTargetId: null,
+
+  // AI Export modal state
+  exportIncludeTossAndOut: false,
+  exportBusy: false,
 
   // Settings modal state
   settingsShowKey: false,
@@ -115,6 +138,9 @@ const state = {
   settingsModelsStatus: null, // { ok, text, hint }
   settingsTesting: false,
   settingsTestResult: null, // { ok, text, hint }
+  settingsConfirmReset: false,
+  settingsResetKeepApiKey: true,
+  settingsResetting: false,
   storageStats: null,
 
   // Backup modal state
@@ -177,14 +203,28 @@ function isCriticalVoltageText(text) {
   return /warning|caution|5v|4\.2v|level\s*shift|divider|damage|fry|unregulated|not\s+5v|not\s+3\.3v/.test(s);
 }
 
-function createEmptyDraft(id) {
+function getStatusVisualMeta(part) {
+  const effective = getEffectiveStatus(part);
+  if (effective.startsWith('Out of Stock')) {
+    return { label: effective, shortLabel: 'Out (0)', tone: 'out', isOut: true, isReserved: false };
+  }
+  if (effective === 'Reserved / In Project') {
+    return { label: effective, shortLabel: 'Reserved', tone: 'reserved', isOut: false, isReserved: true };
+  }
+  return { label: 'Available', shortLabel: 'Available', tone: 'available', isOut: false, isReserved: false };
+}
+
+function createEmptyDraft(id, binNumber) {
   return {
     id,
+    binNumber: formatBinNumber(binNumber),
     createdAt: '',
     updatedAt: '',
     partName: '',
     mainChip: '',
     category: 'Passive / Misc',
+    interfaceBus: '',
+    operatingVoltage: '',
     summary: '',
     projectIdeas: '',
     specsAndPinout: '',
@@ -192,6 +232,8 @@ function createEmptyDraft(id) {
     verdict: 'KEEP',
     verdictReason: '',
     quantity: 1,
+    inUseCount: 0,
+    statusTag: 'Available',
     clueUsed: '',
     personalNotes: '',
     frontImageDataUrl: '',
@@ -200,18 +242,65 @@ function createEmptyDraft(id) {
 }
 
 // ============================================================================
-// Search & Filter Engine (Sharpie ID Exact / Prefix Ranked First)
+// Search, Dynamic Bin Pills & Physical Bag Order Sort Engine
 // ============================================================================
 
+function getPopulatedBins() {
+  const map = new Map();
+  for (const part of state.parts) {
+    const bin = formatBinNumber(part.binNumber);
+    map.set(bin, (map.get(bin) || 0) + 1);
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([bin, count]) => ({ bin, count }));
+}
+
+function parseSearchIntents(rawQuery) {
+  const trimmed = rawQuery.trim();
+  const binMatch = trimmed.match(/^(?:bin\s*#?|b)(\d{1,2})$/i);
+  const binQuery = binMatch ? formatBinNumber(binMatch[1]) : '';
+
+  const partMatch = trimmed.match(/^#?(\d{1,4})$/);
+  const numericDigits = partMatch ? partMatch[1] : '';
+  const paddedPartQuery = numericDigits && Number(numericDigits) >= 1 ? formatPartId(numericDigits) : '';
+
+  return { trimmed, binQuery, numericDigits, paddedPartQuery };
+}
+
+function comparePartsBySortMode(a, b) {
+  // When filtered to a specific Bin Pill, always maintain exact 0001 -> 9999 physical bag order
+  if (state.binFilter !== 'ALL' || state.sortBy === 'part-asc') {
+    const idDiff = Number(a.id) - Number(b.id);
+    if (idDiff !== 0) return idDiff;
+    return Number(formatBinNumber(a.binNumber)) - Number(formatBinNumber(b.binNumber));
+  }
+
+  if (state.sortBy === 'newest') {
+    const ta = a.createdAt || '';
+    const tb = b.createdAt || '';
+    if (ta !== tb) return tb.localeCompare(ta);
+    return Number(b.id) - Number(a.id);
+  }
+
+  // Default: 'bin-part' (Bin 01 -> 99, then Part #0001 -> #9999)
+  const binDiff = Number(formatBinNumber(a.binNumber)) - Number(formatBinNumber(b.binNumber));
+  if (binDiff !== 0) return binDiff;
+  return Number(a.id) - Number(b.id);
+}
+
 function getFilteredParts() {
-  const rawQuery = state.searchQuery.trim();
-  const qUpper = rawQuery.toUpperCase();
-  const qLower = rawQuery.toLowerCase();
+  const { trimmed, binQuery, numericDigits, paddedPartQuery } = parseSearchIntents(state.searchQuery);
+  const qLower = trimmed.toLowerCase();
   const tokens = qLower ? qLower.split(/\s+/).filter(Boolean) : [];
 
   const matched = [];
 
   for (const part of state.parts) {
+    const partBin = formatBinNumber(part.binNumber);
+    if (state.binFilter !== 'ALL' && partBin !== state.binFilter) {
+      continue;
+    }
     if (state.verdictFilter !== 'ALL' && part.verdict !== state.verdictFilter) {
       continue;
     }
@@ -219,38 +308,45 @@ function getFilteredParts() {
       continue;
     }
 
-    if (!rawQuery) {
+    if (!trimmed) {
       matched.push({ part, rank: 10 });
       continue;
     }
 
-    const idUpper = String(part.id || '').toUpperCase();
+    const partIdStr = String(part.id || '');
+    const partIdNumStr = String(Number(partIdStr) || '');
     let rank = -1;
 
-    if (idUpper === qUpper) {
-      rank = 0;
-    } else if (idUpper.startsWith(qUpper)) {
-      rank = 1;
-    } else if (idUpper.includes(qUpper)) {
-      rank = 2;
+    if (paddedPartQuery && partIdStr === paddedPartQuery) {
+      rank = 0; // Exact numeric Part # match (e.g. "14" or "0014" -> "#0014")
+    } else if (binQuery && partBin === binQuery) {
+      rank = 1; // Explicit bin search (e.g. "bin 2", "b02")
+    } else if (numericDigits && (partIdStr.includes(numericDigits) || partIdNumStr.startsWith(numericDigits))) {
+      rank = 2; // Partial numeric Part # match
     } else {
+      const effectiveStatus = getEffectiveStatus(part);
+      const binTags = `bin ${partBin} bin ${Number(partBin)} b${partBin} b${Number(partBin)} #${partIdStr} ${partIdStr}`;
       const primaryText = `${part.partName || ''} ${part.mainChip || ''}`.toLowerCase();
       const fullText = [
-        idUpper.toLowerCase(),
+        binTags,
         primaryText,
         part.category || '',
+        part.interfaceBus || '',
+        part.operatingVoltage || '',
         part.verdict || '',
         part.verdictReason || '',
+        effectiveStatus,
         part.summary || '',
         part.specsAndPinout || '',
         part.logicVoltageWarning || '',
         part.projectIdeas || '',
         part.clueUsed || '',
         part.personalNotes || ''
-      ].join(' ').toLowerCase();
+      ]
+        .join(' ')
+        .toLowerCase();
 
-      const allTokensMatch = tokens.every((tok) => fullText.includes(tok));
-      if (allTokensMatch) {
+      if (tokens.every((tok) => fullText.includes(tok))) {
         rank = tokens.every((tok) => primaryText.includes(tok)) ? 3 : 4;
       }
     }
@@ -262,9 +358,7 @@ function getFilteredParts() {
 
   matched.sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
-    const ta = a.part.createdAt || '';
-    const tb = b.part.createdAt || '';
-    return tb.localeCompare(ta);
+    return comparePartsBySortMode(a.part, b.part);
   });
 
   return matched.map((item) => item.part);
@@ -273,6 +367,9 @@ function getFilteredParts() {
 function getVerdictCounts() {
   const counts = { ALL: 0, KEEP: 0, MAYBE: 0, TOSS: 0 };
   for (const part of state.parts) {
+    if (state.binFilter !== 'ALL' && formatBinNumber(part.binNumber) !== state.binFilter) {
+      continue;
+    }
     if (state.categoryFilter !== 'ALL' && part.category !== state.categoryFilter) {
       continue;
     }
@@ -336,7 +433,7 @@ function renderOfflineBanner() {
     banner.innerHTML = '';
   } else {
     banner.className = '';
-    banner.innerHTML = `${ICONS.offline} <span>Offline Mode — Inventory search, viewing, manual entry &amp; .zip backup work locally. AI Scan needs internet.</span>`;
+    banner.innerHTML = `${ICONS.offline} <span>Offline Mode — Bin search, stock updates, manual entry, AI Export (.md) &amp; .zip backup work locally. AI Scan needs internet.</span>`;
   }
 }
 
@@ -347,6 +444,13 @@ function renderOfflineBanner() {
 async function loadInventory({ preserveSearchFocus = false } = {}) {
   try {
     state.parts = await getAllParts();
+    // If active bin filter no longer has any parts, gracefully reset to ALL
+    if (
+      state.binFilter !== 'ALL' &&
+      !state.parts.some((p) => formatBinNumber(p.binNumber) === state.binFilter)
+    ) {
+      state.binFilter = 'ALL';
+    }
   } catch (err) {
     console.error('Failed to load inventory:', err);
     showToast('Could not read local IndexedDB inventory.', { type: 'error' });
@@ -391,28 +495,35 @@ function openScanView() {
 }
 
 async function openManualEntry({ keepCapturedPhotos = false } = {}) {
-  const newId = await generateUniqueSharpieId();
-  const draft = createEmptyDraft(newId);
-  if (keepCapturedPhotos) {
-    draft.frontImageDataUrl = state.frontPhoto?.dataUrl || '';
-    draft.backImageDataUrl = state.backPhoto?.dataUrl || '';
-    draft.clueUsed = state.clueInput.trim();
-  } else {
-    state.frontPhoto = null;
-    state.backPhoto = null;
-    state.clueInput = '';
+  try {
+    const nextId = await getNextSequentialPartId();
+    const stickyBin = getLastBin();
+    const draft = createEmptyDraft(nextId, stickyBin);
+
+    if (keepCapturedPhotos) {
+      draft.frontImageDataUrl = state.frontPhoto?.dataUrl || '';
+      draft.backImageDataUrl = state.backPhoto?.dataUrl || '';
+      draft.clueUsed = state.clueInput.trim();
+    } else {
+      state.frontPhoto = null;
+      state.backPhoto = null;
+      state.clueInput = '';
+    }
+
+    state.view = 'scan';
+    state.scanStep = 'review';
+    state.editOriginalId = null;
+    state.analyzeError = null;
+    state.draft = draft;
+    state.editingIdMode = false;
+    state.idInputRaw = nextId;
+    state.idInputFeedback = '';
+    state.saving = false;
+    renderApp();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  } catch (err) {
+    showToast(err?.message || 'Could not assign next sequential Part #.', { type: 'error' });
   }
-  state.view = 'scan';
-  state.scanStep = 'review';
-  state.editOriginalId = null;
-  state.analyzeError = null;
-  state.draft = draft;
-  state.editingIdMode = false;
-  state.idInputRaw = newId;
-  state.idInputFeedback = '';
-  state.saving = false;
-  renderApp();
-  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 async function openPartDetail(partId) {
@@ -443,7 +554,11 @@ async function openEditPart(partId) {
   state.backPhoto = part.backImageDataUrl
     ? { dataUrl: part.backImageDataUrl, width: 0, height: 0, byteSize: 0 }
     : null;
-  state.draft = { ...part };
+  state.draft = {
+    ...part,
+    binNumber: formatBinNumber(part.binNumber),
+    statusTag: part.statusTag === 'Reserved / In Project' ? 'Reserved / In Project' : 'Available'
+  };
   state.editingIdMode = false;
   state.idInputRaw = part.id;
   state.idInputFeedback = '';
@@ -455,13 +570,35 @@ async function openEditPart(partId) {
 async function handleQuickQuantityChange(partId, delta) {
   const part = state.parts.find((p) => p.id === partId);
   if (!part) return;
-  const nextQty = Math.max(0, (Number(part.quantity) || 0) + delta);
-  if (nextQty === part.quantity) return;
+  const currentQty = Number.isFinite(Number(part.quantity)) ? Number(part.quantity) : 1;
+  const nextQty = Math.min(999, Math.max(0, currentQty + delta));
+  if (nextQty === currentQty) return;
   try {
     await savePart({ ...part, quantity: nextQty });
-    showToast(`${part.id} quantity updated to x${nextQty}`, { type: 'success', duration: 2000 });
+    showToast(
+      nextQty === 0
+        ? `#${part.id} marked Out of Stock (0)`
+        : `#${part.id} quantity updated to ${nextQty}`,
+      { type: nextQty === 0 ? 'info' : 'success', duration: 2000 }
+    );
   } catch (err) {
     showToast(`Failed to update quantity: ${err?.message || err}`, { type: 'error' });
+  }
+}
+
+async function handleQuickStatusToggle(partId) {
+  const part = state.parts.find((p) => p.id === partId);
+  if (!part) return;
+  if (Number(part.quantity) <= 0) {
+    showToast(`#${part.id} is Out of Stock (Qty 0) — tap + to restock it.`, { type: 'info', duration: 2600 });
+    return;
+  }
+  const nextStatus = part.statusTag === 'Reserved / In Project' ? 'Available' : 'Reserved / In Project';
+  try {
+    await savePart({ ...part, statusTag: nextStatus });
+    showToast(`#${part.id} set to ${nextStatus}`, { type: 'success', duration: 2000 });
+  } catch (err) {
+    showToast(`Failed to update status: ${err?.message || err}`, { type: 'error' });
   }
 }
 
@@ -487,7 +624,7 @@ async function handleInstallApp() {
 }
 
 // ============================================================================
-// Photo Capture, Gemini Analysis & Sharpie ID Logic
+// Photo Capture, Gemini Analysis & Sequential Part # / Sticky Bin Logic
 // ============================================================================
 
 async function handlePhotoFileSelected(slot, file) {
@@ -531,21 +668,21 @@ function clearPhotoSlot(slot) {
 function openSlotLightbox(slot) {
   const frontSrc = safeImageDataUrl(state.draft ? state.draft.frontImageDataUrl : state.frontPhoto?.dataUrl);
   const backSrc = safeImageDataUrl(state.draft ? state.draft.backImageDataUrl : state.backPhoto?.dataUrl);
-  const idLabel = state.draft?.id ? `${state.draft.id} — ` : '';
+  const locLabel = state.draft?.id ? `Bin ${formatBinNumber(state.draft.binNumber)} • #${state.draft.id} — ` : '';
 
   if (slot === 'front' && frontSrc) {
     openPhotoLightbox({
       src: frontSrc,
-      caption: `${idLabel}Front of Board`,
+      caption: `${locLabel}Front of Board`,
       altSrc: backSrc,
-      altCaption: backSrc ? `${idLabel}Back of Board` : ''
+      altCaption: backSrc ? `${locLabel}Back of Board` : ''
     });
   } else if (slot === 'back' && backSrc) {
     openPhotoLightbox({
       src: backSrc,
-      caption: `${idLabel}Back of Board`,
+      caption: `${locLabel}Back of Board`,
       altSrc: frontSrc,
-      altCaption: frontSrc ? `${idLabel}Front of Board` : ''
+      altCaption: frontSrc ? `${locLabel}Front of Board` : ''
     });
   }
 }
@@ -553,7 +690,7 @@ function openSlotLightbox(slot) {
 function openPartLightbox(part, side = 'front') {
   const frontSrc = safeImageDataUrl(part?.frontImageDataUrl);
   const backSrc = safeImageDataUrl(part?.backImageDataUrl);
-  const label = `${part.id} — ${part.partName || 'Board'}`;
+  const label = `Bin ${formatBinNumber(part.binNumber)} • #${part.id} — ${part.partName || 'Board'}`;
 
   if (side === 'back' && backSrc) {
     openPhotoLightbox({
@@ -606,12 +743,16 @@ async function handleAnalyzeWithGemini() {
       clue: state.clueInput.trim()
     });
 
-    const newId = await generateUniqueSharpieId();
+    const nextId = await getNextSequentialPartId();
+    const stickyBin = getLastBin();
+
     state.draft = {
-      ...createEmptyDraft(newId),
+      ...createEmptyDraft(nextId, stickyBin),
       ...result,
-      id: newId,
+      id: nextId,
+      binNumber: stickyBin,
       quantity: 1,
+      statusTag: 'Available',
       clueUsed: state.clueInput.trim(),
       personalNotes: '',
       frontImageDataUrl: state.frontPhoto.dataUrl,
@@ -619,7 +760,7 @@ async function handleAnalyzeWithGemini() {
     };
     state.scanStep = 'review';
     state.editingIdMode = false;
-    state.idInputRaw = newId;
+    state.idInputRaw = nextId;
     state.idInputFeedback = '';
     renderApp();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -639,68 +780,61 @@ async function handleAnalyzeWithGemini() {
   }
 }
 
-async function handleRerollSharpieId() {
-  if (!state.draft) return;
-  const exclude = state.draft.id ? [state.draft.id] : [];
-  const nextId = await generateUniqueSharpieId(exclude);
-  state.draft.id = nextId;
-  state.idInputRaw = nextId;
-  state.idInputFeedback = '';
-  updateSharpieBannerDom();
-  showToast(`New Sharpie ID: ${nextId}`, { type: 'info', duration: 1800 });
-}
+function validateManualPartIdInput(rawValue) {
+  const digits = sanitizePartIdInput(rawValue);
+  state.idInputRaw = digits;
 
-function validateManualSharpieInput(rawValue) {
-  const upper = String(rawValue || '').toUpperCase();
-  const bannedFound = [];
-  const otherInvalid = [];
-
-  for (const ch of upper) {
-    if (/\s/.test(ch)) continue;
-    if (BANNED_SHARPIE_SET.has(ch)) {
-      if (!bannedFound.includes(ch)) bannedFound.push(ch);
-    } else if (!SHARPIE_ALPHABET.includes(ch)) {
-      if (!otherInvalid.includes(ch)) otherInvalid.push(ch);
-    }
+  if (!digits) {
+    state.idInputFeedback = 'Enter 1–4 digits from 0001 to 9999.';
+    return;
   }
 
-  const sanitized = sanitizeSharpieId(upper);
-  state.idInputRaw = sanitized;
+  const padded = formatPartId(digits);
+  if (!isValidPartId(padded)) {
+    state.idInputFeedback = 'Part # must be between 0001 and 9999 (0000 is not valid).';
+    return;
+  }
 
-  if (bannedFound.length > 0) {
-    state.idInputFeedback = `Skipped Sharpie-ambiguous character${bannedFound.length > 1 ? 's' : ''}: ${bannedFound.join(', ')} (banned: 0/O, 1/I/L, 2/Z, 5/S, 8/B).`;
-  } else if (otherInvalid.length > 0) {
-    state.idInputFeedback = `Only Sharpie-safe characters (${SHARPIE_ALPHABET}) are allowed.`;
-  } else if (sanitized.length < 4) {
-    state.idInputFeedback = `Enter ${4 - sanitized.length} more character${4 - sanitized.length === 1 ? '' : 's'} (4 required).`;
+  const duplicate = state.parts.find(
+    (p) => p.id === padded && p.id !== state.editOriginalId
+  );
+  if (duplicate) {
+    state.idInputFeedback = `Warning: #${padded} already exists ("${duplicate.partName || 'another part'}" in Bin ${formatBinNumber(duplicate.binNumber)}). Choose another number or saving will overwrite it.`;
   } else {
-    const duplicate = state.parts.find(
-      (p) => p.id === sanitized && p.id !== state.editOriginalId
-    );
-    if (duplicate) {
-      state.idInputFeedback = `Warning: ${sanitized} is already assigned to "${duplicate.partName || 'another part'}". Pick a different ID or saving will overwrite it.`;
-    } else {
-      state.idInputFeedback = `Valid Sharpie-safe ID: ${sanitized}`;
-    }
+    state.idInputFeedback = `Valid Part #: #${padded}`;
   }
 
-  if (isValidSharpieId(sanitized) && state.draft) {
-    state.draft.id = sanitized;
+  if (state.draft) {
+    state.draft.id = padded;
   }
 }
 
-function updateSharpieBannerDom() {
-  const badge = document.getElementById('review-sharpie-badge');
+function updateFilingPartIdDom() {
+  const badge = document.getElementById('review-partnum-badge');
   if (badge && state.draft) {
-    badge.textContent = state.draft.id;
+    badge.textContent = `#${state.draft.id}`;
   }
-  const feedbackEl = document.getElementById('sharpie-id-feedback');
+  const micro = document.getElementById('review-partnum-micro');
+  if (micro && state.draft) {
+    micro.textContent = `#${state.draft.id}`;
+  }
+  const feedbackEl = document.getElementById('partnum-id-feedback');
   if (feedbackEl) {
     feedbackEl.textContent = state.idInputFeedback;
     const isGood = state.idInputFeedback.startsWith('Valid');
-    const isWarn = state.idInputFeedback.startsWith('Warning') || state.idInputFeedback.startsWith('Skipped');
+    const isWarn = state.idInputFeedback.startsWith('Warning') || state.idInputFeedback.includes('not valid');
     feedbackEl.style.color = isGood ? '#34d399' : isWarn ? '#fbbf24' : '#94a3b8';
   }
+}
+
+function stepDraftBin(delta) {
+  if (!state.draft) return;
+  const binInput = document.getElementById('draft-binNumber');
+  const current = binInput ? Number.parseInt(binInput.value, 10) : Number.parseInt(state.draft.binNumber, 10);
+  const safeCurr = Number.isFinite(current) ? current : 1;
+  const next = formatBinNumber(Math.min(99, Math.max(1, safeCurr + delta)));
+  state.draft.binNumber = next;
+  if (binInput) binInput.value = next;
 }
 
 function syncDraftFromReviewDom() {
@@ -714,6 +848,8 @@ function syncDraftFromReviewDom() {
     ['draft-partName', 'partName'],
     ['draft-mainChip', 'mainChip'],
     ['draft-category', 'category'],
+    ['draft-operatingVoltage', 'operatingVoltage'],
+    ['draft-interfaceBus', 'interfaceBus'],
     ['draft-verdictReason', 'verdictReason'],
     ['draft-summary', 'summary'],
     ['draft-projectIdeas', 'projectIdeas'],
@@ -728,10 +864,15 @@ function syncDraftFromReviewDom() {
     if (val !== undefined) state.draft[key] = val;
   }
 
+  const binVal = readVal('draft-binNumber');
+  if (binVal !== undefined) {
+    state.draft.binNumber = formatBinNumber(binVal);
+  }
+
   const qtyVal = readVal('draft-quantity');
   if (qtyVal !== undefined) {
     const parsed = Number.parseInt(qtyVal, 10);
-    state.draft.quantity = Number.isFinite(parsed) && parsed >= 0 ? parsed : 1;
+    state.draft.quantity = Number.isFinite(parsed) ? Math.min(999, Math.max(0, parsed)) : 1;
   }
 }
 
@@ -739,9 +880,9 @@ async function handleSaveDraft({ scanNext = false } = {}) {
   if (!state.draft || state.saving) return;
   syncDraftFromReviewDom();
 
-  const candidateId = state.editingIdMode ? sanitizeSharpieId(state.idInputRaw) : state.draft.id;
-  if (!isValidSharpieId(candidateId)) {
-    showToast('Sharpie ID must be exactly 4 allowed characters (no 0/O, 1/I/L, 2/Z, 5/S, 8/B).', {
+  const candidateId = state.editingIdMode ? formatPartId(state.idInputRaw) : formatPartId(state.draft.id);
+  if (!isValidPartId(candidateId)) {
+    showToast('Part # must be a valid number from 0001 to 9999.', {
       type: 'error',
       duration: 4000
     });
@@ -750,9 +891,33 @@ async function handleSaveDraft({ scanNext = false } = {}) {
     return;
   }
 
+  const normalizedBin = formatBinNumber(state.draft.binNumber);
+  if (!isValidBinNumber(normalizedBin)) {
+    showToast('Bin number must be between 01 and 99.', { type: 'error' });
+    return;
+  }
+
+  // Collision check against live IndexedDB when manually overriding ID
+  const existingIds = await getExistingIds();
+  const isCollision = existingIds.has(candidateId) && candidateId !== state.editOriginalId;
+  if (isCollision && !state.editingIdMode) {
+    // Only warn if they didn't explicitly acknowledge via manual edit
+    const nextSafe = await getNextSequentialPartId();
+    state.draft.id = nextSafe;
+    state.idInputRaw = nextSafe;
+    showToast(`#${candidateId} was already taken — updated to #${nextSafe}. Tap Save again to confirm.`, {
+      type: 'info',
+      duration: 4200
+    });
+    renderApp();
+    return;
+  }
+
   state.draft.id = candidateId;
+  state.draft.binNumber = normalizedBin;
+
   if (!state.draft.partName.trim()) {
-    state.draft.partName = state.draft.mainChip.trim() || `Unnamed Board (${candidateId})`;
+    state.draft.partName = state.draft.mainChip.trim() || `Unnamed Board (#${candidateId})`;
   }
 
   state.saving = true;
@@ -763,8 +928,11 @@ async function handleSaveDraft({ scanNext = false } = {}) {
     const saved = await savePart({
       ...state.draft,
       id: candidateId,
+      binNumber: normalizedBin,
       partName: state.draft.partName.trim(),
       mainChip: state.draft.mainChip.trim(),
+      interfaceBus: state.draft.interfaceBus.trim(),
+      operatingVoltage: state.draft.operatingVoltage.trim(),
       summary: state.draft.summary.trim(),
       projectIdeas: state.draft.projectIdeas.trim(),
       specsAndPinout: state.draft.specsAndPinout.trim(),
@@ -772,16 +940,19 @@ async function handleSaveDraft({ scanNext = false } = {}) {
       verdictReason: state.draft.verdictReason.trim(),
       clueUsed: state.draft.clueUsed.trim(),
       personalNotes: state.draft.personalNotes.trim(),
-      quantity: Math.max(0, Number.parseInt(state.draft.quantity, 10) || 0)
+      statusTag: state.draft.statusTag === 'Reserved / In Project' ? 'Reserved / In Project' : 'Available',
+      quantity: Math.min(999, Math.max(0, Number.parseInt(state.draft.quantity, 10) || 0))
     });
 
-    // If editing an existing part and the user renamed its Sharpie ID, clean up the old key
+    setLastBin(saved.binNumber);
+
+    // If editing an existing part and the user renamed its Part #, clean up the old key
     if (oldId && oldId !== saved.id) {
       await deletePart(oldId);
     }
 
     state.saving = false;
-    showToast(`Saved ${saved.id}!`, { type: 'success' });
+    showToast(`Saved Bin ${saved.binNumber} • #${saved.id}!`, { type: 'success' });
 
     if (scanNext) {
       openScanView();
@@ -803,12 +974,18 @@ async function handleSaveDraft({ scanNext = false } = {}) {
 }
 
 // ============================================================================
-// Modal Controllers (Settings, Backup/Restore, Help, Delete Confirmation)
+// Modal Controllers (AI Export, Settings, Backup/Restore, Help, Delete)
 // ============================================================================
 
 async function openModal(modalName, { partId = null } = {}) {
   state.modal = modalName;
   state.deleteTargetId = partId;
+
+  if (modalName === 'ai-export') {
+    state.exportBusy = false;
+    renderModal();
+    return;
+  }
 
   if (modalName === 'settings') {
     const cfg = getModelConfig();
@@ -824,6 +1001,9 @@ async function openModal(modalName, { partId = null } = {}) {
     state.settingsModelsStatus = null;
     state.settingsTesting = false;
     state.settingsTestResult = null;
+    state.settingsConfirmReset = false;
+    state.settingsResetKeepApiKey = true;
+    state.settingsResetting = false;
     state.storageStats = null;
     renderModal();
     try {
@@ -862,6 +1042,7 @@ function closeModal() {
   state.modal = null;
   state.deleteTargetId = null;
   state.backupConfirmReplace = false;
+  state.settingsConfirmReset = false;
   renderModal();
 }
 
@@ -924,7 +1105,6 @@ async function handleSettingsLoadModels() {
         hint: 'Try selecting Custom Model Override... or check your Google AI Studio project.'
       };
     } else {
-      // If user currently had a custom model typed that matches a loaded model, highlight it in the dropdown
       if (
         state.settingsPreset === 'custom' &&
         state.settingsCustomModel &&
@@ -972,7 +1152,6 @@ async function handleSettingsSave() {
   state.settingsPreset = loadedMatches ? cfg.customModel : cfg.preset;
   state.settingsCustomModel = cfg.customModel;
 
-  // Clear missing-key error on scan screen if key is now set
   if (hasApiKey() && state.analyzeError?.code === 'MISSING_KEY') {
     state.analyzeError = null;
   }
@@ -1020,7 +1199,6 @@ async function handleSettingsTestConnection() {
 
   try {
     const res = await testGeminiConnection({ apiKey: keyVal, model: modelToTest });
-    // Automatically persist valid key & model so user doesn't forget to click Save
     setApiKey(keyVal);
     setModelConfig({ preset: resolved.preset, customModel: resolved.customModel });
     if (state.analyzeError?.code === 'MISSING_KEY' || state.analyzeError?.code === 'INVALID_KEY') {
@@ -1041,6 +1219,84 @@ async function handleSettingsTestConnection() {
   } finally {
     state.settingsTesting = false;
     if (state.modal === 'settings') renderModal();
+  }
+}
+
+async function handleFactoryResetExecute() {
+  if (state.settingsResetting) return;
+  state.settingsResetting = true;
+  renderModal();
+
+  try {
+    const keepKey = Boolean(state.settingsResetKeepApiKey);
+    await factoryResetAllData({ keepApiKey: keepKey });
+
+    if (!keepKey) {
+      state.settingsKeyDraft = '';
+      state.settingsAvailableModels = [];
+      state.settingsModelsStatus = null;
+    }
+
+    state.searchQuery = '';
+    state.binFilter = 'ALL';
+    state.verdictFilter = 'ALL';
+    state.categoryFilter = 'ALL';
+    state.sortBy = 'bin-part';
+    state.view = 'home';
+    state.selectedPartId = null;
+
+    closeModal();
+    showToast('All local inventory wiped — ready to start fresh at Bin 01 • #0001!', {
+      type: 'success',
+      duration: 4200
+    });
+    await loadInventory();
+  } catch (err) {
+    state.settingsResetting = false;
+    showToast(`Factory reset failed: ${err?.message || err}`, { type: 'error' });
+    if (state.modal === 'settings') renderModal();
+  }
+}
+
+async function handleAiCopyMarkdown() {
+  if (state.exportBusy) return;
+  state.exportBusy = true;
+  renderModal();
+  try {
+    const res = await copyInventoryMarkdownToClipboard(state.parts, {
+      includeTossAndOutOfStock: state.exportIncludeTossAndOut
+    });
+    showToast(
+      `Copied ${res.includedCount} part${res.includedCount === 1 ? '' : 's'}! Paste directly into Gemini to plan a project.`,
+      { type: 'success', duration: 4200 }
+    );
+  } catch (err) {
+    showToast(err?.message || 'Could not copy Markdown to clipboard.', { type: 'error' });
+  } finally {
+    state.exportBusy = false;
+    if (state.modal === 'ai-export') renderModal();
+  }
+}
+
+function handleAiDownloadMarkdown() {
+  try {
+    const res = downloadInventoryMarkdown(state.parts, {
+      includeTossAndOutOfStock: state.exportIncludeTossAndOut
+    });
+    showToast(`Downloaded ${res.filename} (${res.includedCount} parts)`, { type: 'success', duration: 3800 });
+  } catch (err) {
+    showToast(err?.message || 'Could not download Markdown file.', { type: 'error' });
+  }
+}
+
+function handleAiDownloadCsv() {
+  try {
+    const res = downloadInventoryCsv(state.parts, {
+      includeTossAndOutOfStock: state.exportIncludeTossAndOut
+    });
+    showToast(`Downloaded ${res.filename} (${res.includedCount} parts)`, { type: 'success', duration: 3800 });
+  } catch (err) {
+    showToast(err?.message || 'Could not download CSV file.', { type: 'error' });
   }
 }
 
@@ -1127,7 +1383,7 @@ async function handleConfirmDelete() {
   try {
     await deletePart(id);
     closeModal();
-    showToast(`Deleted ${id}`, { type: 'info' });
+    showToast(`Deleted #${id}`, { type: 'info' });
     if (state.view === 'detail' && state.selectedPartId === id) {
       goHome();
     } else {
@@ -1150,10 +1406,13 @@ function renderHeaderHtml() {
   return `
     <header class="bb-header">
       <div class="bb-container bb-header-inner">
-        <button type="button" class="bb-brand" data-action="go-home" aria-label="BenchBuddy Home">
+        <button type="button" class="bb-brand" data-action="go-home" aria-label="BenchBuddy v${escapeHtml(APP_VERSION)} Home">
           <span class="bb-brand-icon">${ICONS.chip}</span>
           <span>
-            <span class="bb-brand-title">BenchBuddy</span>
+            <span class="bb-brand-title-row">
+              <span class="bb-brand-title">BenchBuddy</span>
+              <span class="bb-version-pill">v${escapeHtml(APP_VERSION)}</span>
+            </span>
             <span class="bb-brand-sub">
               <span class="bb-count-pill" id="header-part-count">${escapeHtml(countLabel)}</span>
             </span>
@@ -1168,15 +1427,20 @@ function renderHeaderHtml() {
             </button>
           ` : ''}
 
-          <button type="button" class="bb-btn-icon" data-action="open-help" title="Workbench Setup &amp; Help" aria-label="Help and Setup Guide">
-            ${ICONS.help}
+          <button type="button" class="bb-ai-export-btn" data-action="open-ai-export" title="AI Export (.md) &amp; Copy for Gemini Project Planning" aria-label="AI Export Markdown">
+            ${ICONS.fileText}
+            <span class="bb-ai-export-label">AI Export (.md)</span>
           </button>
 
-          <button type="button" class="bb-btn-icon" data-action="open-backup" title="Portable .zip Backup &amp; Restore" aria-label="Backup and Restore">
+          <button type="button" class="bb-btn-icon" data-action="open-backup" title="ZIP Photo Vault Backup &amp; Restore" aria-label="ZIP Backup and Restore">
             ${ICONS.backup}
           </button>
 
-          <button type="button" class="bb-btn-icon" data-action="open-settings" title="${apiReady ? 'Gemini Settings' : 'Setup Required: Add Gemini API Key'}" aria-label="Settings">
+          <button type="button" class="bb-btn-icon" data-action="open-help" title="BenchBuddy v2.0 Guide &amp; Help" aria-label="Help and Setup Guide">
+            ${ICONS.help}
+          </button>
+
+          <button type="button" class="bb-btn-icon" data-action="open-settings" title="${apiReady ? 'Settings &amp; Model Selector' : 'Setup Required: Add Gemini API Key'}" aria-label="Settings">
             ${ICONS.settings}
             ${apiReady ? '' : '<span class="bb-pulse-dot" aria-hidden="true"></span>'}
           </button>
@@ -1192,95 +1456,99 @@ function renderHeaderHtml() {
 
 function renderPartCardHtml(part) {
   const frontSrc = safeImageDataUrl(part.frontImageDataUrl);
+  const binStr = formatBinNumber(part.binNumber);
   const qty = Number.isFinite(Number(part.quantity)) ? Number(part.quantity) : 1;
+  const statusMeta = getStatusVisualMeta(part);
 
   return `
-    <button type="button" class="bb-part-card" data-action="open-detail" data-part-id="${escapeHtml(part.id)}">
-      <div class="bb-part-card-media">
-        ${frontSrc
-          ? `<img src="${frontSrc}" alt="${escapeHtml(part.partName || part.id)}" class="bb-part-card-img" loading="lazy" />`
-          : `<div class="bb-part-card-placeholder">${ICONS.chip}<span>No Photo</span></div>`}
-        <div class="bb-part-card-overlay-top">
-          <span class="sharpie-badge sharpie-badge--card">${escapeHtml(part.id)}</span>
-          <span class="bb-verdict bb-verdict--${escapeHtml(part.verdict)}">${escapeHtml(part.verdict)}</span>
+    <article class="bb-part-card" data-part-id="${escapeHtml(part.id)}">
+      <div class="bb-part-card-click" data-action="open-detail" data-part-id="${escapeHtml(part.id)}" role="button" tabindex="0" aria-label="Open Bin ${escapeHtml(binStr)} Part #${escapeHtml(part.id)} ${escapeHtml(part.partName)}">
+        <div class="bb-part-card-media">
+          ${frontSrc
+            ? `<img src="${frontSrc}" alt="${escapeHtml(part.partName || `#${part.id}`)}" class="bb-part-card-img" loading="lazy" />`
+            : `<div class="bb-part-card-placeholder">${ICONS.chip}<span>No Photo</span></div>`}
+          <div class="bb-part-card-overlay-top">
+            <span class="bb-location-cluster">
+              <span class="bb-bin-badge">BIN ${escapeHtml(binStr)}</span>
+              <span class="bb-partnum-badge">#${escapeHtml(part.id)}</span>
+            </span>
+            <span class="bb-verdict bb-verdict--${escapeHtml(part.verdict)}">${escapeHtml(part.verdict)}</span>
+          </div>
+        </div>
+
+        <div class="bb-part-card-body">
+          <h3 class="bb-part-card-name">${escapeHtml(part.partName || 'Unnamed Component')}</h3>
+          <p class="bb-part-card-chip">${escapeHtml(part.mainChip || 'Unknown / Discrete')}</p>
+
+          ${part.operatingVoltage || part.interfaceBus ? `
+            <div class="bb-spec-tags">
+              ${part.operatingVoltage ? `<span class="bb-spec-tag bb-spec-tag--voltage" title="Operating Voltage">&#9889; ${escapeHtml(part.operatingVoltage)}</span>` : ''}
+              ${part.interfaceBus ? `<span class="bb-spec-tag bb-spec-tag--bus" title="Interface / Bus">${escapeHtml(part.interfaceBus)}</span>` : ''}
+            </div>
+          ` : ''}
+
+          <div class="bb-part-card-footer">
+            <span class="bb-category-pill">${escapeHtml(part.category || 'Passive / Misc')}</span>
+            <span class="bb-status-pill bb-status-pill--${statusMeta.tone}">${escapeHtml(statusMeta.label)}</span>
+          </div>
         </div>
       </div>
 
-      <div class="bb-part-card-body">
-        <h3 class="bb-part-card-name">${escapeHtml(part.partName || 'Unnamed Component')}</h3>
-        <p class="bb-part-card-chip">${escapeHtml(part.mainChip || 'Unknown / Discrete')}</p>
-        <div class="bb-part-card-footer">
-          <span class="bb-category-pill">${escapeHtml(part.category || 'Passive / Misc')}</span>
-          <span class="bb-qty-pill">x${qty}</span>
+      <div class="bb-part-card-quickbar" aria-label="Quick stock controls for #${escapeHtml(part.id)}">
+        <div class="bb-card-stepper">
+          <button type="button" class="bb-card-step-btn" data-action="card-qty-step" data-part-id="${escapeHtml(part.id)}" data-delta="-1" aria-label="Decrease quantity for #${escapeHtml(part.id)}">&minus;</button>
+          <span class="bb-card-qty-label">Qty: ${qty}</span>
+          <button type="button" class="bb-card-step-btn" data-action="card-qty-step" data-part-id="${escapeHtml(part.id)}" data-delta="1" aria-label="Increase quantity for #${escapeHtml(part.id)}">+</button>
         </div>
+        <button
+          type="button"
+          class="bb-card-status-btn bb-card-status-btn--${statusMeta.tone}"
+          data-action="card-toggle-status"
+          data-part-id="${escapeHtml(part.id)}"
+          title="Tap to toggle Available / Reserved"
+        >
+          ${escapeHtml(statusMeta.shortLabel)}
+        </button>
       </div>
-    </button>
+    </article>
   `;
 }
 
-function renderHomeResultsHtml() {
-  if (state.loading) {
-    return `<div class="bb-empty"><div class="bb-spinner bb-spinner--lg" style="margin:0 auto 0.75rem;color:#38bdf8;"></div><p style="margin:0;">Loading workbench inventory&hellip;</p></div>`;
-  }
+function renderBinPillsHtml() {
+  const bins = getPopulatedBins();
+  const total = state.parts.length;
 
-  if (state.parts.length === 0) {
-    const apiReady = hasApiKey();
-    return `
-      <section class="bb-empty">
-        <div class="bb-empty-icon">${ICONS.chip}</div>
-        <h2>Your Workbench Catalog Is Empty</h2>
-        <p>
-          Snap a photo of any mystery circuit board to get plain-English specs, 3.3V/5V warnings, a KEEP/MAYBE/TOSS verdict, and a Sharpie-safe bag code.
-        </p>
-        <div class="bb-empty-actions">
-          <button type="button" class="bb-btn bb-btn-amber" data-action="open-scan">
-            ${ICONS.camera}
-            <span>Scan First Board</span>
-          </button>
-          ${!apiReady ? `
-            <button type="button" class="bb-btn bb-btn-primary" data-action="open-settings">
-              ${ICONS.settings}
-              <span>Configure Gemini API Key</span>
-            </button>
-          ` : ''}
-          <button type="button" class="bb-btn" data-action="open-backup">
-            ${ICONS.upload}
-            <span>Import .zip Backup</span>
-          </button>
-        </div>
-      </section>
-    `;
-  }
-
-  const filtered = getFilteredParts();
-
-  if (filtered.length === 0) {
-    return `
-      <section class="bb-empty">
-        <h2>No Matching Boards</h2>
-        <p>Nothing matched your current Sharpie ID, search query, or filters.</p>
-        <div class="bb-empty-actions">
-          <button type="button" class="bb-btn bb-btn-primary" data-action="reset-filters">
-            Clear Search &amp; Filters
-          </button>
-        </div>
-      </section>
-    `;
-  }
-
-  const activeFilters = Boolean(
-    state.searchQuery.trim() || state.verdictFilter !== 'ALL' || state.categoryFilter !== 'ALL'
-  );
-
-  return `
-    <div class="bb-results-meta">
-      <span>Showing <strong>${filtered.length}</strong> of ${state.parts.length} saved board${state.parts.length === 1 ? '' : 's'}${state.searchQuery.trim() ? ' (Sharpie ID matches ranked first)' : ''}</span>
-      ${activeFilters ? `<button type="button" class="bb-btn bb-btn-ghost bb-btn-sm" style="min-height:36px;padding:0.2rem 0.6rem;" data-action="reset-filters">Clear filters</button>` : ''}
-    </div>
-    <div class="bb-grid">
-      ${filtered.map(renderPartCardHtml).join('')}
-    </div>
+  const allPill = `
+    <button
+      type="button"
+      class="bb-bin-pill ${state.binFilter === 'ALL' ? 'is-active' : ''}"
+      data-action="set-bin-filter"
+      data-bin="ALL"
+      aria-pressed="${state.binFilter === 'ALL' ? 'true' : 'false'}"
+    >
+      <span>All Bins</span>
+      <span class="bb-chip-count">${total}</span>
+    </button>
   `;
+
+  const binPills = bins
+    .map(
+      ({ bin, count }) => `
+        <button
+          type="button"
+          class="bb-bin-pill ${state.binFilter === bin ? 'is-active' : ''}"
+          data-action="set-bin-filter"
+          data-bin="${escapeHtml(bin)}"
+          aria-pressed="${state.binFilter === bin ? 'true' : 'false'}"
+        >
+          <span>Bin ${escapeHtml(bin)}</span>
+          <span class="bb-chip-count">${count}</span>
+        </button>
+      `
+    )
+    .join('');
+
+  return `${allPill}${binPills}`;
 }
 
 function renderVerdictChipsHtml() {
@@ -1310,11 +1578,86 @@ function renderVerdictChipsHtml() {
     .join('');
 }
 
+function renderHomeResultsHtml() {
+  if (state.loading) {
+    return `<div class="bb-empty"><div class="bb-spinner bb-spinner--lg" style="margin:0 auto 0.75rem;color:#38bdf8;"></div><p style="margin:0;">Loading BenchBuddy v${escapeHtml(APP_VERSION)} inventory&hellip;</p></div>`;
+  }
+
+  if (state.parts.length === 0) {
+    const apiReady = hasApiKey();
+    return `
+      <section class="bb-empty">
+        <div class="bb-empty-icon">${ICONS.chip}</div>
+        <h2>Ready for Part #0001 in Bin 01</h2>
+        <p>
+          Snap a photo of any mystery circuit board to get plain-English specs, 3.3V/5V warnings, a KEEP/MAYBE/TOSS verdict, and a sequential bag number ready to drop in your bin.
+        </p>
+        <div class="bb-empty-actions">
+          <button type="button" class="bb-btn bb-btn-amber" data-action="open-scan">
+            ${ICONS.camera}
+            <span>Scan First Board</span>
+          </button>
+          ${!apiReady ? `
+            <button type="button" class="bb-btn bb-btn-primary" data-action="open-settings">
+              ${ICONS.settings}
+              <span>Configure Gemini API Key</span>
+            </button>
+          ` : ''}
+          <button type="button" class="bb-btn" data-action="open-backup">
+            ${ICONS.upload}
+            <span>Import .zip Backup</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  const filtered = getFilteredParts();
+
+  if (filtered.length === 0) {
+    return `
+      <section class="bb-empty">
+        <h2>No Matching Boards</h2>
+        <p>Nothing matched your current Part #, Bin, search query, or filters.</p>
+        <div class="bb-empty-actions">
+          <button type="button" class="bb-btn bb-btn-primary" data-action="reset-filters">
+            Clear Search &amp; Filters
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  const activeFilters = Boolean(
+    state.searchQuery.trim() ||
+      state.binFilter !== 'ALL' ||
+      state.verdictFilter !== 'ALL' ||
+      state.categoryFilter !== 'ALL'
+  );
+
+  const sortNote =
+    state.binFilter !== 'ALL'
+      ? ` — Bin ${state.binFilter} physical bag order (#0001→#9999)`
+      : state.searchQuery.trim()
+        ? ' — Part # & Bin matches ranked first'
+        : '';
+
+  return `
+    <div class="bb-results-meta">
+      <span>Showing <strong>${filtered.length}</strong> of ${state.parts.length} board${state.parts.length === 1 ? '' : 's'}${escapeHtml(sortNote)}</span>
+      ${activeFilters ? `<button type="button" class="bb-btn bb-btn-ghost bb-btn-sm" style="min-height:36px;padding:0.2rem 0.6rem;" data-action="reset-filters">Clear filters</button>` : ''}
+    </div>
+    <div class="bb-grid">
+      ${filtered.map(renderPartCardHtml).join('')}
+    </div>
+  `;
+}
+
 function renderHomeViewHtml() {
   return `
     <main class="bb-main">
       <div class="bb-container">
-        <section class="bb-toolbar" aria-label="Search and filter inventory">
+        <section class="bb-toolbar" aria-label="Search, bin filters, and sorting">
           <div class="bb-search-wrap">
             <span class="bb-search-icon">${ICONS.search}</span>
             <input
@@ -1322,12 +1665,11 @@ function renderHomeViewHtml() {
               type="search"
               class="bb-search-input"
               value="${escapeHtml(state.searchQuery)}"
-              placeholder="Search Sharpie ID (e.g. K7), chip, 3.3V, I2C, notes..."
+              placeholder="Search #0014, 14, bin 2, chip, 3.3V, I2C, notes..."
               autocomplete="off"
-              autocapitalize="characters"
               spellcheck="false"
               enterkeyhint="search"
-              aria-label="Search inventory by Sharpie ID, part name, chip, specs, or notes"
+              aria-label="Search inventory by Part number, Bin, part name, chip, voltage, bus, or notes"
             />
             <button
               type="button"
@@ -1340,22 +1682,38 @@ function renderHomeViewHtml() {
             </button>
           </div>
 
+          <div class="bb-bin-bar" id="home-bin-pills" role="group" aria-label="Filter by Bin">
+            ${renderBinPillsHtml()}
+          </div>
+
           <div class="bb-filter-row">
             <div class="bb-chip-scroll" id="home-verdict-chips" role="group" aria-label="Filter by verdict">
               ${renderVerdictChipsHtml()}
             </div>
 
-            <select
-              id="home-category-select"
-              class="bb-select bb-category-select"
-              aria-label="Filter by category"
-            >
-              <option value="ALL" ${state.categoryFilter === 'ALL' ? 'selected' : ''}>All Categories</option>
-              ${CATEGORIES.map(
-                (cat) =>
-                  `<option value="${escapeHtml(cat)}" ${state.categoryFilter === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
-              ).join('')}
-            </select>
+            <div class="bb-filter-selects">
+              <select
+                id="home-category-select"
+                class="bb-select"
+                aria-label="Filter by category"
+              >
+                <option value="ALL" ${state.categoryFilter === 'ALL' ? 'selected' : ''}>All Categories</option>
+                ${CATEGORIES.map(
+                  (cat) =>
+                    `<option value="${escapeHtml(cat)}" ${state.categoryFilter === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+                ).join('')}
+              </select>
+
+              <select
+                id="home-sort-select"
+                class="bb-select"
+                aria-label="Sort inventory"
+              >
+                <option value="bin-part" ${state.sortBy === 'bin-part' ? 'selected' : ''}>Bin + Part # (01 • 0001→)</option>
+                <option value="part-asc" ${state.sortBy === 'part-asc' ? 'selected' : ''}>Part # Ascending (0001→9999)</option>
+                <option value="newest" ${state.sortBy === 'newest' ? 'selected' : ''}>Newest First</option>
+              </select>
+            </div>
           </div>
         </section>
 
@@ -1366,9 +1724,9 @@ function renderHomeViewHtml() {
     </main>
 
     <div class="bb-fab-bar" aria-label="Add component actions">
-      <button type="button" class="bb-btn bb-fab-secondary" data-action="open-manual" title="Enter a part manually (works 100% offline)">
+      <button type="button" class="bb-btn bb-fab-secondary" data-action="open-manual" title="Add a part manually (works 100% offline)">
         ${ICONS.edit}
-        <span>Manual Entry</span>
+        <span>Manual Add</span>
       </button>
       <button type="button" class="bb-btn bb-fab-primary" data-action="open-scan">
         ${ICONS.plus}
@@ -1388,9 +1746,17 @@ function updateHomeDynamicSections() {
   if (clearBtn) {
     clearBtn.classList.toggle('hidden', !state.searchQuery);
   }
+  const binsEl = document.getElementById('home-bin-pills');
+  if (binsEl) {
+    binsEl.innerHTML = renderBinPillsHtml();
+  }
   const chipsEl = document.getElementById('home-verdict-chips');
   if (chipsEl) {
     chipsEl.innerHTML = renderVerdictChipsHtml();
+  }
+  const sortEl = document.getElementById('home-sort-select');
+  if (sortEl) {
+    sortEl.value = state.sortBy;
   }
   const resultsEl = document.getElementById('home-results');
   if (resultsEl) {
@@ -1399,7 +1765,7 @@ function updateHomeDynamicSections() {
 }
 
 // ============================================================================
-// Rendering: Screen 2 — Scan & AI Triage (Step A: Capture, Step B: Review)
+// Rendering: Screen 2 — Scan & AI Triage (Step A: Capture, Step B: Filing)
 // ============================================================================
 
 function renderPhotoCaptureSlotHtml(slot, photo, { required = false } = {}) {
@@ -1523,6 +1889,7 @@ function renderScanCaptureStepHtml() {
   const apiReady = hasApiKey();
   const canAnalyze = Boolean(state.frontPhoto?.dataUrl) && !state.analyzing && !state.compressingSlot;
   const selectedModel = getSelectedModel();
+  const stickyBin = getLastBin();
 
   return `
     <main class="bb-main">
@@ -1533,7 +1900,7 @@ function renderScanCaptureStepHtml() {
             <span>Inventory</span>
           </button>
           <h1 class="bb-subnav-title">Scan &amp; Triage Board</h1>
-          <span class="bb-category-pill font-mono">${escapeHtml(selectedModel)}</span>
+          <span class="bb-category-pill font-mono">Bin ${escapeHtml(stickyBin)} &bull; ${escapeHtml(selectedModel)}</span>
         </div>
 
         ${state.analyzeError ? renderApiKeyHintBannerHtml(state.analyzeError) : !apiReady ? renderApiKeyHintBannerHtml(null) : ''}
@@ -1554,7 +1921,7 @@ function renderScanCaptureStepHtml() {
               type="text"
               class="bb-input"
               value="${escapeHtml(state.clueInput)}"
-              placeholder="e.g., Sticker says GY-BME280 or 3.3V I2C..."
+              placeholder="e.g., Bag sticker says GY-BME280 3.3V..."
               enterkeyhint="done"
               ${state.analyzing ? 'disabled' : ''}
             />
@@ -1591,6 +1958,8 @@ function renderScanReviewStepHtml() {
   const frontSrc = safeImageDataUrl(d.frontImageDataUrl);
   const backSrc = safeImageDataUrl(d.backImageDataUrl);
   const voltageCritical = isCriticalVoltageText(d.logicVoltageWarning);
+  const currentBin = formatBinNumber(d.binNumber);
+  const qty = Number.isFinite(Number(d.quantity)) ? Number(d.quantity) : 1;
 
   return `
     <main class="bb-main bb-main--sticky-footer">
@@ -1604,51 +1973,71 @@ function renderScanReviewStepHtml() {
             ${ICONS.back}
             <span>${isEditingExisting ? 'Cancel' : 'Photos'}</span>
           </button>
-          <h1 class="bb-subnav-title">${isEditingExisting ? `Edit ${escapeHtml(state.editOriginalId)}` : 'Review, Label &amp; Save'}</h1>
+          <h1 class="bb-subnav-title">${isEditingExisting ? `Edit #${escapeHtml(state.editOriginalId)}` : 'Label Bag, Choose Bin &amp; Save'}</h1>
           <span class="bb-verdict bb-verdict--${escapeHtml(d.verdict)}">${escapeHtml(d.verdict)}</span>
         </div>
 
-        <!-- Giant Sharpie ID Banner -->
-        <section class="bb-sharpie-banner" aria-label="Sharpie bag label code">
-          <p class="bb-sharpie-prompt">
-            ${isEditingExisting ? 'Bag Sharpie Code:' : 'Write this code on the bag with a Sharpie:'}
-          </p>
-          <div class="bb-sharpie-hero-row">
-            <div id="review-sharpie-badge" class="sharpie-badge sharpie-badge--hero">${escapeHtml(d.id)}</div>
-            <div class="bb-sharpie-controls">
-              <button type="button" class="bb-btn bb-btn-sm" data-action="reroll-id">
-                ${ICONS.refresh}
-                <span>Re-roll ID</span>
-              </button>
-              <button type="button" class="bb-btn bb-btn-sm ${state.editingIdMode ? 'bb-btn-primary' : ''}" data-action="toggle-edit-id">
-                ${ICONS.edit}
-                <span>${state.editingIdMode ? 'Done Editing ID' : 'Edit ID'}</span>
-              </button>
-            </div>
+        <!-- Physical Filing Top Banner: Giant Tap-Editable #0014 + Sticky Bin Stepper -->
+        <section class="bb-filing-banner" aria-label="Physical bag number and bin assignment">
+          <div class="bb-filing-part-col">
+            <button
+              type="button"
+              id="review-partnum-badge"
+              class="sharpie-badge sharpie-badge--hero bb-filing-part-btn"
+              data-action="toggle-edit-id"
+              title="Tap to manually edit the 4-digit Part #"
+            >#${escapeHtml(d.id)}</button>
+
+            <p class="bb-filing-microcopy">
+              Write ONLY <strong id="review-partnum-micro" class="font-mono">#${escapeHtml(d.id)}</strong> on the bag (don't write the bin # on the bag so you can move bags between bins anytime).
+            </p>
+
+            <button type="button" class="bb-btn bb-btn-sm ${state.editingIdMode ? 'bb-btn-primary' : ''}" data-action="toggle-edit-id">
+              ${ICONS.edit}
+              <span>${state.editingIdMode ? 'Done Editing #' : 'Edit Part #'}</span>
+            </button>
+
+            ${state.editingIdMode ? `
+              <div style="width:100%;max-width:320px;text-align:left;margin-top:0.25rem;">
+                <label class="bb-label" for="partnum-manual-input" style="margin-bottom:0.35rem;">
+                  <span>Manual 4-Digit Part # (0001–9999)</span>
+                </label>
+                <input
+                  id="partnum-manual-input"
+                  type="text"
+                  inputmode="numeric"
+                  class="bb-input bb-sharpie-input"
+                  maxlength="4"
+                  value="${escapeHtml(state.idInputRaw)}"
+                  placeholder="0014"
+                  autocomplete="off"
+                />
+                <div id="partnum-id-feedback" style="margin-top:0.4rem;font-size:0.83rem;font-weight:600;color:${state.idInputFeedback.startsWith('Valid') ? '#34d399' : '#fbbf24'};">
+                  ${escapeHtml(state.idInputFeedback || 'Type 1–4 digits (auto-pads to 4 digits, e.g. 14 → 0014).')}
+                </div>
+              </div>
+            ` : ''}
           </div>
 
-          ${state.editingIdMode ? `
-            <div class="bb-sharpie-editor">
-              <label class="bb-label" for="sharpie-manual-input" style="margin-bottom:0.4rem;">
-                <span>Manual 4-Character Sharpie ID</span>
-                <span style="font-size:0.75rem;color:#94a3b8;">No 0/O, 1/I/L, 2/Z, 5/S, 8/B</span>
-              </label>
+          <div class="bb-filing-bin-col">
+            <label class="bb-filing-bin-title" for="draft-binNumber">Sticky Bin # (01–99)</label>
+            <div class="bb-bin-stepper">
+              <button type="button" class="bb-bin-stepper-btn" data-action="draft-bin-step" data-delta="-1" aria-label="Previous bin">&minus;</button>
               <input
-                id="sharpie-manual-input"
+                id="draft-binNumber"
                 type="text"
-                class="bb-input bb-sharpie-input"
-                maxlength="4"
-                value="${escapeHtml(state.idInputRaw)}"
-                placeholder="K7M4"
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck="false"
+                inputmode="numeric"
+                maxlength="2"
+                class="bb-bin-stepper-input"
+                value="${escapeHtml(currentBin)}"
+                aria-label="Bin number"
               />
-              <div id="sharpie-id-feedback" style="margin-top:0.45rem;font-size:0.84rem;font-weight:600;color:${state.idInputFeedback.startsWith('Valid') ? '#34d399' : '#fbbf24'};">
-                ${escapeHtml(state.idInputFeedback || `Allowed: ${SHARPIE_ALPHABET}`)}
-              </div>
+              <button type="button" class="bb-bin-stepper-btn" data-action="draft-bin-step" data-delta="1" aria-label="Next bin">+</button>
             </div>
-          ` : ''}
+            <div style="font-size:0.78rem;color:#94a3b8;text-align:center;">
+              Remembered automatically for your next scan
+            </div>
+          </div>
         </section>
 
         <!-- Verdict Callout Banner -->
@@ -1703,7 +2092,7 @@ function renderScanReviewStepHtml() {
           </div>
         </section>
 
-        <!-- Editable Component Specifications -->
+        <!-- Editable v2 Component Specifications -->
         <section class="bb-panel">
           <div class="bb-panel-title"><span>Component Details (100% Editable)</span></div>
 
@@ -1742,20 +2131,66 @@ function renderScanReviewStepHtml() {
               </div>
             </div>
 
-            <div class="bb-field">
-              <label class="bb-label" for="draft-quantity">Quantity in Bag / Bin</label>
-              <div class="bb-stepper" style="width:fit-content;">
-                <button type="button" class="bb-stepper-btn" data-action="draft-qty-step" data-delta="-1" aria-label="Decrease quantity">&minus;</button>
+            <div class="bb-form-grid bb-form-grid-2">
+              <div class="bb-field">
+                <label class="bb-label" for="draft-operatingVoltage">Operating Voltage</label>
                 <input
-                  id="draft-quantity"
-                  type="number"
-                  min="0"
-                  max="9999"
-                  inputmode="numeric"
-                  class="bb-stepper-val"
-                  value="${Number.isFinite(Number(d.quantity)) ? Number(d.quantity) : 1}"
+                  id="draft-operatingVoltage"
+                  type="text"
+                  class="bb-input bb-input--mono"
+                  value="${escapeHtml(d.operatingVoltage)}"
+                  placeholder="e.g., 3.3V Only, 3.3V - 5V, 5V USB In -> 3.3V Out"
                 />
-                <button type="button" class="bb-stepper-btn" data-action="draft-qty-step" data-delta="1" aria-label="Increase quantity">+</button>
+              </div>
+
+              <div class="bb-field">
+                <label class="bb-label" for="draft-interfaceBus">Interface / Bus</label>
+                <input
+                  id="draft-interfaceBus"
+                  type="text"
+                  class="bb-input bb-input--mono"
+                  value="${escapeHtml(d.interfaceBus)}"
+                  placeholder="e.g., I2C, SPI, UART, GPIO / PWM, Power Only"
+                />
+              </div>
+            </div>
+
+            <div class="bb-form-grid bb-form-grid-2">
+              <div class="bb-field">
+                <label class="bb-label" for="draft-quantity">Quantity in Bag</label>
+                <div class="bb-stepper" style="width:fit-content;">
+                  <button type="button" class="bb-stepper-btn" data-action="draft-qty-step" data-delta="-1" aria-label="Decrease quantity">&minus;</button>
+                  <input
+                    id="draft-quantity"
+                    type="number"
+                    min="0"
+                    max="999"
+                    inputmode="numeric"
+                    class="bb-stepper-val"
+                    value="${qty}"
+                  />
+                  <button type="button" class="bb-stepper-btn" data-action="draft-qty-step" data-delta="1" aria-label="Increase quantity">+</button>
+                </div>
+              </div>
+
+              <div class="bb-field">
+                <span class="bb-label">Stock Status</span>
+                <div class="bb-segmented-2" role="group" aria-label="Stock status">
+                  ${STATUS_TAGS.map((tag) => {
+                    const isAvail = tag === 'Available';
+                    const selected = d.statusTag === tag;
+                    return `
+                      <button
+                        type="button"
+                        class="bb-seg-btn ${isAvail ? 'bb-seg-status--available' : 'bb-seg-status--reserved'} ${selected ? 'is-selected' : ''}"
+                        data-action="set-draft-status"
+                        data-status="${escapeHtml(tag)}"
+                        aria-pressed="${selected ? 'true' : 'false'}"
+                        style="font-size:0.8rem;letter-spacing:0.01em;font-family:var(--bb-font-sans);"
+                      >${isAvail ? 'Available' : 'Reserved / In Project'}</button>
+                    `;
+                  }).join('')}
+                </div>
               </div>
             </div>
 
@@ -1799,7 +2234,7 @@ function renderScanReviewStepHtml() {
                 id="draft-specsAndPinout"
                 class="bb-textarea bb-input--mono"
                 rows="3"
-                placeholder="Supply voltage, I2C/SPI/UART bus, key header pins..."
+                placeholder="Supply voltage, I2C address, SPI/UART bus, key header pins..."
               >${escapeHtml(d.specsAndPinout)}</textarea>
             </div>
 
@@ -1876,7 +2311,9 @@ function renderDetailViewHtml() {
 
   const frontSrc = safeImageDataUrl(part.frontImageDataUrl);
   const backSrc = safeImageDataUrl(part.backImageDataUrl);
+  const binStr = formatBinNumber(part.binNumber);
   const qty = Number.isFinite(Number(part.quantity)) ? Number(part.quantity) : 1;
+  const statusMeta = getStatusVisualMeta(part);
   const voltageCritical = isCriticalVoltageText(part.logicVoltageWarning);
 
   return `
@@ -1899,19 +2336,34 @@ function renderDetailViewHtml() {
           </div>
         </div>
 
-        <!-- Detail Hero Card -->
+        <!-- Detail Hero Card: Dual BIN 02 • #0014 -->
         <section class="bb-detail-hero">
           <div class="bb-detail-hero-top">
-            <span class="sharpie-badge sharpie-badge--hero">${escapeHtml(part.id)}</span>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.5rem;">
+            <div class="bb-location-cluster bb-location-cluster--hero" aria-label="Bin ${escapeHtml(binStr)} Part #${escapeHtml(part.id)}">
+              <span class="bb-bin-badge">BIN ${escapeHtml(binStr)}</span>
+              <span class="bb-partnum-badge">#${escapeHtml(part.id)}</span>
+            </div>
+
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.55rem;">
               <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;justify-content:flex-end;">
                 <span class="bb-verdict bb-verdict--${escapeHtml(part.verdict)}">${escapeHtml(part.verdict)}</span>
                 <span class="bb-category-pill">${escapeHtml(part.category || 'Passive / Misc')}</span>
               </div>
-              <div class="bb-stepper" aria-label="Adjust quantity">
-                <button type="button" class="bb-stepper-btn" data-action="detail-qty-step" data-part-id="${escapeHtml(part.id)}" data-delta="-1" aria-label="Decrease quantity">&minus;</button>
-                <span class="bb-stepper-val" style="display:inline-flex;align-items:center;justify-content:center;">x${qty}</span>
-                <button type="button" class="bb-stepper-btn" data-action="detail-qty-step" data-part-id="${escapeHtml(part.id)}" data-delta="1" aria-label="Increase quantity">+</button>
+              <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;justify-content:flex-end;">
+                <div class="bb-stepper" aria-label="Adjust quantity">
+                  <button type="button" class="bb-stepper-btn" data-action="detail-qty-step" data-part-id="${escapeHtml(part.id)}" data-delta="-1" aria-label="Decrease quantity">&minus;</button>
+                  <span class="bb-stepper-val" style="display:inline-flex;align-items:center;justify-content:center;">Qty ${qty}</span>
+                  <button type="button" class="bb-stepper-btn" data-action="detail-qty-step" data-part-id="${escapeHtml(part.id)}" data-delta="1" aria-label="Increase quantity">+</button>
+                </div>
+                <button
+                  type="button"
+                  class="bb-card-status-btn bb-card-status-btn--${statusMeta.tone}"
+                  style="min-height:48px;padding:0.45rem 0.85rem;font-size:0.84rem;"
+                  data-action="detail-toggle-status"
+                  data-part-id="${escapeHtml(part.id)}"
+                >
+                  ${escapeHtml(statusMeta.label)}
+                </button>
               </div>
             </div>
           </div>
@@ -1919,8 +2371,16 @@ function renderDetailViewHtml() {
           <div>
             <h1 class="bb-detail-title">${escapeHtml(part.partName || 'Unnamed Component')}</h1>
             <p class="bb-detail-chip">${escapeHtml(part.mainChip || 'Unknown / Discrete')}</p>
+
+            ${part.operatingVoltage || part.interfaceBus ? `
+              <div class="bb-spec-tags" style="margin-top:0.65rem;">
+                ${part.operatingVoltage ? `<span class="bb-spec-tag bb-spec-tag--voltage" style="font-size:0.82rem;padding:0.25rem 0.65rem;">&#9889; ${escapeHtml(part.operatingVoltage)}</span>` : ''}
+                ${part.interfaceBus ? `<span class="bb-spec-tag bb-spec-tag--bus" style="font-size:0.82rem;padding:0.25rem 0.65rem;">Bus: ${escapeHtml(part.interfaceBus)}</span>` : ''}
+              </div>
+            ` : ''}
+
             ${part.verdictReason ? `
-              <p style="margin:0.65rem 0 0;font-size:0.94rem;color:#e2e8f0;padding:0.6rem 0.8rem;border-radius:0.6rem;background:rgba(15,23,42,0.55);border:1px solid var(--bb-border);">
+              <p style="margin:0.7rem 0 0;font-size:0.94rem;color:#e2e8f0;padding:0.6rem 0.8rem;border-radius:0.6rem;background:rgba(15,23,42,0.55);border:1px solid var(--bb-border);">
                 <strong style="color:${part.verdict === 'KEEP' ? '#34d399' : part.verdict === 'TOSS' ? '#f87171' : '#fbbf24'};">${escapeHtml(part.verdict)}:</strong>
                 ${escapeHtml(part.verdictReason)}
               </p>
@@ -1938,14 +2398,14 @@ function renderDetailViewHtml() {
             <div class="bb-photo-grid" style="margin-bottom:0;">
               ${frontSrc ? `
                 <div class="bb-photo-preview-box" data-action="zoom-part-photo" data-part-id="${escapeHtml(part.id)}" data-side="front" role="button" tabindex="0" aria-label="Zoom Front photo">
-                  <img src="${frontSrc}" alt="Front of ${escapeHtml(part.partName || part.id)}" />
+                  <img src="${frontSrc}" alt="Front of ${escapeHtml(part.partName || `#${part.id}`)}" />
                   <span class="bb-photo-meta-badge">Front</span>
                   <span class="bb-photo-zoom-hint">Tap to Zoom</span>
                 </div>
               ` : ''}
               ${backSrc ? `
                 <div class="bb-photo-preview-box" data-action="zoom-part-photo" data-part-id="${escapeHtml(part.id)}" data-side="back" role="button" tabindex="0" aria-label="Zoom Back photo">
-                  <img src="${backSrc}" alt="Back of ${escapeHtml(part.partName || part.id)}" />
+                  <img src="${backSrc}" alt="Back of ${escapeHtml(part.partName || `#${part.id}`)}" />
                   <span class="bb-photo-meta-badge">Back</span>
                   <span class="bb-photo-zoom-hint">Tap to Zoom</span>
                 </div>
@@ -1965,7 +2425,6 @@ function renderDetailViewHtml() {
           </section>
         ` : ''}
 
-        <!-- Specs, Summary, Ideas, Notes -->
         <section class="bb-panel">
           <div class="bb-panel-title"><span>Plain-English Summary</span></div>
           <p class="bb-detail-section-text">${escapeHtml(part.summary || 'No summary added yet.')}</p>
@@ -1999,23 +2458,24 @@ function renderDetailViewHtml() {
 }
 
 // ============================================================================
-// Rendering: Modals (Settings, Backup/Restore, Help, Delete Confirmation)
+// Rendering: Modals (AI Export, Settings, Backup, Help, Delete Confirmation)
 // ============================================================================
 
 function renderStorageSummaryHtml() {
   const stats = state.storageStats;
   const partCount = stats ? stats.partCount : state.parts.length;
+  const binCount = stats ? stats.binCount : getPopulatedBins().length;
   const approxSize = stats ? formatBytes(stats.estimatedBytes) : 'Calculating...';
   const quotaNote =
     stats && stats.quotaBytes
       ? `Browser storage: ${formatBytes(stats.usageBytes)} / ${formatBytes(stats.quotaBytes)}`
-      : 'Stored locally in IndexedDB on this device';
+      : 'Stored locally in BenchBuddyDB_v2 IndexedDB on this device';
 
   return `
     <div class="bb-stats-row">
       <div class="bb-stat-box">
         <div class="bb-stat-label">Saved Boards</div>
-        <div class="bb-stat-val">${partCount}</div>
+        <div class="bb-stat-val">${partCount} <span style="font-size:0.78rem;font-weight:600;color:#94a3b8;">(${binCount} ${binCount === 1 ? 'bin' : 'bins'})</span></div>
       </div>
       <div class="bb-stat-box">
         <div class="bb-stat-label">Catalog Size</div>
@@ -2023,6 +2483,100 @@ function renderStorageSummaryHtml() {
       </div>
     </div>
     <div style="font-size:0.78rem;color:#94a3b8;margin-top:-0.4rem;">${escapeHtml(quotaNote)}</div>
+  `;
+}
+
+function renderAiExportModalHtml() {
+  const filterInfo = filterAndSortForAiExport(state.parts, {
+    includeTossAndOutOfStock: state.exportIncludeTossAndOut
+  });
+  const mdPreview = generateInventoryMarkdown(state.parts, {
+    includeTossAndOutOfStock: state.exportIncludeTossAndOut
+  });
+  const previewText =
+    mdPreview.markdown.length > 2600
+      ? `${mdPreview.markdown.slice(0, 2600)}\n... (${mdPreview.charCount.toLocaleString('en-US')} total characters)`
+      : mdPreview.markdown;
+
+  return `
+    <div class="bb-modal-backdrop" data-action="backdrop-close">
+      <div class="bb-modal" role="dialog" aria-modal="true" aria-labelledby="modal-ai-export-title">
+        <div class="bb-modal-header">
+          <h2 class="bb-modal-title" id="modal-ai-export-title">${ICONS.sparkles}<span>AI Project-Planner Export (.md)</span></h2>
+          <button type="button" class="bb-btn-icon" data-action="close-modal" aria-label="Close AI export">${ICONS.x}</button>
+        </div>
+
+        <div class="bb-modal-body">
+          <div class="bb-alert bb-alert--info">
+            <div style="font-weight:800;font-size:0.98rem;">
+              ${filterInfo.includedCount} active part${filterInfo.includedCount === 1 ? '' : 's'} across ${filterInfo.binCount} bin${filterInfo.binCount === 1 ? '' : 's'}
+            </div>
+            <div style="font-size:0.86rem;opacity:0.95;">
+              ${filterInfo.excludedCount > 0
+                ? `${filterInfo.excludedCount} TOSS or Out-of-Stock item${filterInfo.excludedCount === 1 ? '' : 's'} excluded by default so AI only recommends usable stock.`
+                : state.parts.length === 0
+                  ? 'Scan or add boards first to build your AI project inventory.'
+                  : 'All saved parts are included, sorted cleanly by Bin 01→99 and Part #0001→9999.'}
+            </div>
+          </div>
+
+          <label class="bb-checkbox-row" for="ai-export-include-toss">
+            <input
+              id="ai-export-include-toss"
+              type="checkbox"
+              ${state.exportIncludeTossAndOut ? 'checked' : ''}
+            />
+            <span>Include TOSS / Out-of-Stock items</span>
+          </label>
+
+          <div style="display:flex;flex-direction:column;gap:0.6rem;">
+            <button
+              type="button"
+              class="bb-btn bb-btn-amber"
+              style="width:100%;min-height:54px;font-size:1rem;"
+              data-action="ai-copy-md"
+              ${state.exportBusy ? 'disabled' : ''}
+            >
+              ${ICONS.copy}
+              <span>Copy Inventory for AI Chat</span>
+            </button>
+
+            <button
+              type="button"
+              class="bb-btn bb-btn-primary"
+              style="width:100%;"
+              data-action="ai-download-md"
+            >
+              ${ICONS.download}
+              <span>Download my_parts_inventory.md</span>
+            </button>
+
+            <button
+              type="button"
+              class="bb-btn"
+              style="width:100%;"
+              data-action="ai-download-csv"
+            >
+              ${ICONS.fileText}
+              <span>Download .CSV (Excel)</span>
+            </button>
+          </div>
+
+          <details class="bb-md-preview-details">
+            <summary>
+              <span>Preview Markdown (${mdPreview.filename})</span>
+              <span class="font-mono" style="font-size:0.76rem;color:#94a3b8;">${mdPreview.charCount.toLocaleString('en-US')} chars</span>
+            </summary>
+            <pre class="bb-md-preview-pre">${escapeHtml(previewText)}</pre>
+          </details>
+
+          <div style="font-size:0.82rem;color:#94a3b8;line-height:1.5;">
+            <strong style="color:#e2e8f0;">Tip:</strong> Paste or upload into Gemini and ask:
+            <em>"I want to build a battery-powered E-ink weather display — which exact Bin &amp; Part # bags should I pull, how do they wire safely (3.3V/5V), and what do I still need to buy?"</em>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -2075,7 +2629,7 @@ function renderSettingsModalHtml() {
     <div class="bb-modal-backdrop" data-action="backdrop-close">
       <div class="bb-modal" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
         <div class="bb-modal-header">
-          <h2 class="bb-modal-title" id="modal-settings-title">${ICONS.settings}<span>Gemini Vision Settings</span></h2>
+          <h2 class="bb-modal-title" id="modal-settings-title">${ICONS.settings}<span>BenchBuddy v${escapeHtml(APP_VERSION)} Settings</span></h2>
           <button type="button" class="bb-btn-icon" data-action="close-modal" aria-label="Close settings">${ICONS.x}</button>
         </div>
 
@@ -2195,6 +2749,41 @@ function renderSettingsModalHtml() {
               <span>Install BenchBuddy App on This Device</span>
             </button>
           ` : ''}
+
+          <!-- Danger Zone: Double-Confirmed Factory Reset -->
+          <section class="bb-danger-zone" aria-label="Danger Zone">
+            <h3 class="bb-danger-zone-title">${ICONS.warning}<span>Danger Zone</span></h3>
+            <p style="margin:0;font-size:0.86rem;color:#fecaca;">
+              Wipe all local inventory records and photos on this device and restart sequential numbering at <strong>Bin 01 &bull; #0001</strong>. Export a <code>.zip</code> backup first if you want to keep anything.
+            </p>
+
+            ${!state.settingsConfirmReset ? `
+              <button type="button" class="bb-btn bb-btn-danger" data-action="settings-request-reset">
+                ${ICONS.trash}
+                <span>Factory Reset / Wipe All Local Inventory</span>
+              </button>
+            ` : `
+              <div class="bb-alert bb-alert--danger" style="margin-top:0.2rem;">
+                <div style="font-weight:800;">Are you sure? This permanently erases ${state.parts.length} local part${state.parts.length === 1 ? '' : 's'}.</div>
+                <label class="bb-checkbox-row" for="settings-reset-keep-key" style="background:rgba(15,23,42,0.55);border-color:rgba(239,68,68,0.45);">
+                  <input
+                    id="settings-reset-keep-key"
+                    type="checkbox"
+                    ${state.settingsResetKeepApiKey ? 'checked' : ''}
+                  />
+                  <span>Keep my Gemini API key</span>
+                </label>
+                <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+                  <button type="button" class="bb-btn bb-btn-danger-solid" style="flex:1 1 200px;" data-action="settings-confirm-reset" ${state.settingsResetting ? 'disabled' : ''}>
+                    ${state.settingsResetting ? '<span class="bb-spinner"></span><span>Wiping&hellip;</span>' : 'Yes, Wipe Everything &amp; Reset to #0001'}
+                  </button>
+                  <button type="button" class="bb-btn" data-action="settings-cancel-reset" ${state.settingsResetting ? 'disabled' : ''}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            `}
+          </section>
         </div>
       </div>
     </div>
@@ -2208,23 +2797,22 @@ function renderBackupModalHtml() {
     <div class="bb-modal-backdrop" data-action="backdrop-close">
       <div class="bb-modal" role="dialog" aria-modal="true" aria-labelledby="modal-backup-title">
         <div class="bb-modal-header">
-          <h2 class="bb-modal-title" id="modal-backup-title">${ICONS.backup}<span>Portable .zip Backup &amp; Restore</span></h2>
+          <h2 class="bb-modal-title" id="modal-backup-title">${ICONS.backup}<span>Portable .zip Vault Backup &amp; Restore</span></h2>
           <button type="button" class="bb-btn-icon" data-action="close-modal" aria-label="Close backup dialog">${ICONS.x}</button>
         </div>
 
         <div class="bb-modal-body">
           ${renderStorageSummaryHtml()}
 
-          <!-- Export Section -->
           <div class="bb-help-card">
-            <h3>${ICONS.download}<span>Export Backup (.zip)</span></h3>
+            <h3>${ICONS.download}<span>Export Full Photo Backup (.zip)</span></h3>
             <p style="margin:0 0 0.75rem;">
-              Bundles <code>inventory.json</code> plus all crisp Front/Back board photos in an <code>/images/</code> folder so you can archive on your home network drive or open on your Windows laptop.
+              Bundles complete v2.0 <code>inventory.json</code> (bins, part numbers, stock status, voltage/bus specs) plus all Front/Back board photos in <code>/images/</code> for your Windows laptop or home mesh drive.
             </p>
             <button type="button" class="bb-btn bb-btn-primary" style="width:100%;" data-action="backup-export" ${state.backupExporting ? 'disabled' : ''}>
               ${state.backupExporting
                 ? '<span class="bb-spinner" style="color:#082f49;"></span><span>Building .zip backup&hellip;</span>'
-                : `${ICONS.download}<span>Export Backup (.zip)</span>`}
+                : `${ICONS.download}<span>Export Full Backup (.zip)</span>`}
             </button>
             ${state.backupExportResult ? `
               <div class="bb-alert bb-alert--success" style="margin-top:0.75rem;font-size:0.86rem;">
@@ -2234,11 +2822,10 @@ function renderBackupModalHtml() {
             ` : ''}
           </div>
 
-          <!-- Import Section -->
           <div class="bb-help-card">
             <h3>${ICONS.upload}<span>Import Backup (.zip)</span></h3>
             <p style="margin:0 0 0.75rem;">
-              Choose any previously exported <code>BenchBuddy_Backup_*.zip</code> file to inspect its contents before merging or replacing your local catalog.
+              Choose any <code>BenchBuddy_v2_Backup_*.zip</code> file to inspect its contents before merging or mirroring onto this device.
             </p>
 
             <input
@@ -2310,29 +2897,45 @@ function renderBackupModalHtml() {
 }
 
 function renderHelpModalHtml() {
-  const allowedTiles = SHARPIE_ALPHABET.split('')
-    .map((ch) => `<span class="bb-char-tile">${escapeHtml(ch)}</span>`)
-    .join('');
-
-  const bannedTiles = BANNED_SHARPIE_CHARS
-    .map((ch) => `<span class="bb-char-tile bb-char-tile--banned">${escapeHtml(ch)}</span>`)
-    .join('');
-
   return `
     <div class="bb-modal-backdrop" data-action="backdrop-close">
       <div class="bb-modal" role="dialog" aria-modal="true" aria-labelledby="modal-help-title">
         <div class="bb-modal-header">
-          <h2 class="bb-modal-title" id="modal-help-title">${ICONS.help}<span>BenchBuddy Quick-Start Guide</span></h2>
+          <h2 class="bb-modal-title" id="modal-help-title">${ICONS.help}<span>BenchBuddy v${escapeHtml(APP_VERSION)} Quick-Start Guide</span></h2>
           <button type="button" class="bb-btn-icon" data-action="close-modal" aria-label="Close help">${ICONS.x}</button>
         </div>
 
         <div class="bb-modal-body">
           <div class="bb-help-card">
-            <h3>1. Free Google Gemini API Key</h3>
+            <h3>1. Sequential #0001 Bag + Sticky Bin 01 Filing</h3>
+            <ul>
+              <li><strong>Write ONLY the 4-digit number</strong> (<code>#0001</code>, <code>#0002</code>, <code>#0014</code>) on each anti-static bag in Sharpie — <strong>never write the bin # on the bag</strong> so you can reorganize bags into new bins anytime without relabeling!</li>
+              <li><strong>Sticky Bins:</strong> Pick your current bin (<code>Bin 01</code>–<code>99</code>) once and BenchBuddy remembers it across back-to-back scans.</li>
+              <li><strong>Always Drops at the Back:</strong> Deleted numbers are never backfilled (if you delete <code>#0004</code>, the next scan is still <code>#0019</code>) so bags stay in strict numerical order inside every bin.</li>
+              <li><strong>1-Tap Stock Updates:</strong> Tap <code>-</code> / <code>+</code> or <code>Available</code> / <code>Reserved</code> right on any card when pulling parts for a build.</li>
+            </ul>
+          </div>
+
+          <div class="bb-help-card">
+            <h3>2. Plan Projects with Gemini (AI Export .md)</h3>
             <ol>
-              <li>Open <a class="bb-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> and sign in with Google.</li>
-              <li>Click <strong>Create API key</strong> and copy it.</li>
-              <li>Tap the <strong>Gear (Settings)</strong> icon, paste your key, keep <strong>Gemini 3.5 Flash-Lite</strong> (or tap <strong>Load Models for My Key</strong> to see all active models on your account), and tap <strong>Test Connection</strong>. Your key never leaves this device except to call Gemini.</li>
+              <li>Tap <strong>AI Export (.md)</strong> in the top header.</li>
+              <li>On your <strong>Pixel 9 Pro</strong>, tap <strong>Copy Inventory for AI Chat</strong> and paste directly into Gemini. On your <strong>Windows laptop</strong>, tap <strong>Download my_parts_inventory.md</strong> and attach it to a Gemini chat.</li>
+              <li>Ask Gemini: <em>"I want to build a battery-powered E-ink weather display — which exact Bin &amp; Part # bags do I already own, check 3.3V/5V safety, and tell me what I still need to order."</em></li>
+            </ol>
+            <div style="margin-top:0.65rem;">
+              <button type="button" class="bb-btn bb-btn-primary bb-btn-sm" data-action="open-ai-export">
+                ${ICONS.fileText}
+                <span>Open AI Export (.md)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="bb-help-card">
+            <h3>3. Free Google Gemini API Key &amp; Live Models</h3>
+            <ol>
+              <li>Open <a class="bb-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> and click <strong>Create API key</strong>.</li>
+              <li>Tap <strong>Settings (Gear)</strong>, paste your key, keep <strong>Gemini 3.5 Flash-Lite</strong> (or tap <strong>Load Models for My Key</strong> to see all active models on your account), and tap <strong>Test Connection</strong>.</li>
             </ol>
             <div style="margin-top:0.65rem;">
               <button type="button" class="bb-btn bb-btn-amber bb-btn-sm" data-action="open-settings">
@@ -2343,42 +2946,18 @@ function renderHelpModalHtml() {
           </div>
 
           <div class="bb-help-card">
-            <h3>2. Install on Google Pixel 9 Pro</h3>
-            <ol>
-              <li>Open your BenchBuddy GitHub Pages URL in <strong>Google Chrome</strong>.</li>
-              <li>Tap the <strong>three-dot menu (&vellip;)</strong> in the top-right corner.</li>
-              <li>Tap <strong>Add to Home screen</strong> &rarr; choose <strong>Install</strong> (not Create shortcut) so it runs full-screen with offline caching.</li>
-            </ol>
-          </div>
-
-          <div class="bb-help-card">
-            <h3>3. Pixel 9 Pro Macro Focus Tips</h3>
+            <h3>4. Pixel 9 Pro Install &amp; Macro Focus Tips</h3>
             <ul>
-              <li>Hold the Pixel 9 Pro <strong>2–3 inches</strong> above the board under bright workbench light.</li>
-              <li>Wait a beat for the yellow <strong>Macro Focus flower icon</strong> to lock onto tiny black IC laser markings.</li>
-              <li>Tilt the board slightly (10–15&deg;) to cut glare off shiny black epoxy chips.</li>
-              <li>Shoot the <strong>Back</strong> too whenever pin labels or model text are printed on the underside, and dictate any bag sticker text into the <strong>Clue</strong> box.</li>
+              <li><strong>Install as App:</strong> Open BenchBuddy in Chrome &rarr; tap <strong>&vellip;</strong> &rarr; <strong>Add to Home screen</strong> &rarr; <strong>Install</strong>.</li>
+              <li><strong>Macro Focus:</strong> Hold your Pixel 9 Pro <strong>2–3 inches</strong> above the board under bright bench light, wait for the yellow flower icon to lock onto tiny IC markings, tilt ~10–15&deg; to cut glare, and shoot the <strong>Back</strong> whenever pin labels are printed underneath.</li>
             </ul>
           </div>
 
           <div class="bb-help-card">
-            <h3>4. Sharpie-Bleed-Safe 4-Character IDs</h3>
+            <h3>5. Full .zip Photo Backups</h3>
             <p style="margin:0;">
-              Thick Sharpie ink bleeds on slick anti-static bags, so BenchBuddy uses only <strong>${SHARPIE_ALPHABET.length} unambiguous characters</strong> (${(SHARPIE_ALPHABET.length ** 4).toLocaleString('en-US')} unique codes):
+              Tap the <strong>ZIP Backup</strong> icon to export <code>BenchBuddy_v2_Backup_YYYY-MM-DD_XXparts.zip</code> (full JSON + Front/Back JPEG photos) for your Windows laptop or home mesh network drive. Use <strong>Replace Entire Inventory</strong> on Windows to mirror your phone cleanly, or <strong>Merge / Update</strong> to combine changes.
             </p>
-            <div style="font-size:0.78rem;font-weight:700;color:#34d399;margin-top:0.6rem;">ALLOWED (${SHARPIE_ALPHABET.length}):</div>
-            <div class="bb-alphabet-grid">${allowedTiles}</div>
-            <div style="font-size:0.78rem;font-weight:700;color:#fca5a5;margin-top:0.7rem;">EXCLUDED TO PREVENT MISREADS (${BANNED_SHARPIE_CHARS.length}):</div>
-            <div class="bb-alphabet-grid">${bannedTiles}</div>
-          </div>
-
-          <div class="bb-help-card">
-            <h3>5. Backup &amp; Windows Laptop Viewing</h3>
-            <ol>
-              <li>Tap the <strong>Backup / Restore</strong> icon on your Pixel 9 Pro and tap <strong>Export Backup (.zip)</strong>.</li>
-              <li>Copy <code>BenchBuddy_Backup_YYYY-MM-DD_Nparts.zip</code> to your Windows laptop or home mesh network drive (USB, Quick Share, or Drive).</li>
-              <li>Open the exact same GitHub Pages URL in Chrome/Edge on Windows &rarr; tap <strong>Backup / Restore</strong> &rarr; <strong>Import Backup (.zip)</strong> &rarr; choose <strong>Replace Entire Inventory</strong> for a clean big-screen mirror, or <strong>Merge / Update</strong> to combine changes.</li>
-            </ol>
           </div>
         </div>
       </div>
@@ -2388,7 +2967,9 @@ function renderHelpModalHtml() {
 
 function renderConfirmDeleteModalHtml() {
   const part = state.parts.find((p) => p.id === state.deleteTargetId);
-  const label = part ? `${part.id} — ${part.partName}` : state.deleteTargetId || 'this part';
+  const label = part
+    ? `Bin ${formatBinNumber(part.binNumber)} • #${part.id} — ${part.partName}`
+    : `#${state.deleteTargetId || 'this part'}`;
 
   return `
     <div class="bb-modal-backdrop" data-action="backdrop-close">
@@ -2401,6 +2982,9 @@ function renderConfirmDeleteModalHtml() {
         <div class="bb-modal-body">
           <p style="margin:0;color:#cbd5e1;">
             Permanently remove <strong style="color:#f8fafc;">${escapeHtml(label)}</strong> and its saved photos from this device's inventory?
+          </p>
+          <p style="margin:0;font-size:0.84rem;color:#94a3b8;">
+            Note: BenchBuddy will never auto-reuse this deleted number, so future scans keep dropping cleanly at the back of your bins.
           </p>
           <div style="display:flex;justify-content:flex-end;gap:0.6rem;">
             <button type="button" class="bb-btn" data-action="close-modal">Cancel</button>
@@ -2427,7 +3011,9 @@ function renderModal() {
 
   document.body.style.overflow = 'hidden';
 
-  if (state.modal === 'settings') {
+  if (state.modal === 'ai-export') {
+    modalRoot.innerHTML = renderAiExportModalHtml();
+  } else if (state.modal === 'settings') {
     modalRoot.innerHTML = renderSettingsModalHtml();
   } else if (state.modal === 'backup') {
     modalRoot.innerHTML = renderBackupModalHtml();
@@ -2459,12 +3045,23 @@ function renderApp() {
 }
 
 // ============================================================================
-// Event Delegation (App Root & Modal Root)
+// Event Delegation (App Root, Modal Root & PWA Auto-Reload)
 // ============================================================================
 
 function attachEventListeners() {
   const appRoot = document.getElementById('app-root');
   const modalRoot = document.getElementById('modal-root');
+
+  // Guarded Service Worker controllerchange auto-reload for seamless v1 -> v2.0 Pixel updates
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadControllerAtBoot && !window.__benchbuddySwReloading) {
+        window.__benchbuddySwReloading = true;
+        window.location.reload();
+      }
+    });
+  }
 
   // Click delegation on #app-root
   appRoot?.addEventListener('click', async (event) => {
@@ -2479,6 +3076,9 @@ function attachEventListeners() {
       case 'install-app':
         handleInstallApp();
         break;
+      case 'open-ai-export':
+        openModal('ai-export');
+        break;
       case 'open-help':
         openModal('help');
         break;
@@ -2492,10 +3092,10 @@ function attachEventListeners() {
         openScanView();
         break;
       case 'open-manual':
-        openManualEntry({ keepCapturedPhotos: false });
+        await openManualEntry({ keepCapturedPhotos: false });
         break;
       case 'skip-ai-manual':
-        openManualEntry({ keepCapturedPhotos: true });
+        await openManualEntry({ keepCapturedPhotos: true });
         break;
       case 'clear-search': {
         state.searchQuery = '';
@@ -2509,12 +3109,23 @@ function attachEventListeners() {
       }
       case 'reset-filters': {
         state.searchQuery = '';
+        state.binFilter = 'ALL';
         state.verdictFilter = 'ALL';
         state.categoryFilter = 'ALL';
         const input = document.getElementById('home-search-input');
         if (input) input.value = '';
         const catSelect = document.getElementById('home-category-select');
         if (catSelect) catSelect.value = 'ALL';
+        updateHomeDynamicSections();
+        break;
+      }
+      case 'set-bin-filter': {
+        const nextBin = target.dataset.bin || 'ALL';
+        state.binFilter = nextBin;
+        if (nextBin !== 'ALL') {
+          // Physical bag order 0001 -> 9999 inside the chosen bin
+          state.sortBy = 'part-asc';
+        }
         updateHomeDynamicSections();
         break;
       }
@@ -2525,6 +3136,23 @@ function attachEventListeners() {
       case 'open-detail':
         if (target.dataset.partId) openPartDetail(target.dataset.partId);
         break;
+      case 'card-qty-step': {
+        event.stopPropagation();
+        const partId = target.dataset.partId;
+        const delta = Number.parseInt(target.dataset.delta || '0', 10);
+        if (partId && delta) {
+          await handleQuickQuantityChange(partId, delta);
+        }
+        break;
+      }
+      case 'card-toggle-status': {
+        event.stopPropagation();
+        const partId = target.dataset.partId;
+        if (partId) {
+          await handleQuickStatusToggle(partId);
+        }
+        break;
+      }
       case 'trigger-file': {
         const inputId = target.dataset.target;
         const fileEl = inputId ? document.getElementById(inputId) : null;
@@ -2556,28 +3184,43 @@ function attachEventListeners() {
           goHome();
         }
         break;
-      case 'reroll-id':
-        syncDraftFromReviewDom();
-        await handleRerollSharpieId();
-        break;
       case 'toggle-edit-id':
         syncDraftFromReviewDom();
         state.editingIdMode = !state.editingIdMode;
         if (state.editingIdMode && state.draft) {
           state.idInputRaw = state.draft.id;
-          state.idInputFeedback = `Allowed: ${SHARPIE_ALPHABET}`;
+          state.idInputFeedback = 'Type 1–4 digits (auto-pads to 4 digits, e.g. 14 → 0014).';
+        } else if (state.draft) {
+          const padded = formatPartId(state.idInputRaw);
+          if (isValidPartId(padded)) {
+            state.draft.id = padded;
+            state.idInputRaw = padded;
+          }
         }
         renderApp();
         if (state.editingIdMode) {
-          const inp = document.getElementById('sharpie-manual-input');
+          const inp = document.getElementById('partnum-manual-input');
           inp?.focus();
           inp?.select();
         }
         break;
+      case 'draft-bin-step': {
+        const delta = Number.parseInt(target.dataset.delta || '0', 10);
+        if (delta) stepDraftBin(delta);
+        break;
+      }
       case 'set-draft-verdict':
         if (state.draft) {
           syncDraftFromReviewDom();
           state.draft.verdict = target.dataset.verdict || 'MAYBE';
+          renderApp();
+        }
+        break;
+      case 'set-draft-status':
+        if (state.draft) {
+          syncDraftFromReviewDom();
+          state.draft.statusTag =
+            target.dataset.status === 'Reserved / In Project' ? 'Reserved / In Project' : 'Available';
           renderApp();
         }
         break;
@@ -2586,13 +3229,13 @@ function attachEventListeners() {
         const delta = Number.parseInt(target.dataset.delta || '0', 10);
         const qtyInput = document.getElementById('draft-quantity');
         const current = qtyInput ? Number.parseInt(qtyInput.value, 10) || 0 : Number(state.draft.quantity) || 0;
-        const next = Math.max(0, current + delta);
+        const next = Math.min(999, Math.max(0, current + delta));
         state.draft.quantity = next;
         if (qtyInput) qtyInput.value = String(next);
         break;
       }
       case 'discard-scan-next':
-        showToast('Discarded board — ready for the next bag!', { type: 'info', duration: 2200 });
+        showToast('Discarded — Part # kept unused for the next good board!', { type: 'info', duration: 2400 });
         openScanView();
         break;
       case 'save-done':
@@ -2615,6 +3258,13 @@ function attachEventListeners() {
         }
         break;
       }
+      case 'detail-toggle-status': {
+        const partId = target.dataset.partId;
+        if (partId) {
+          await handleQuickStatusToggle(partId);
+        }
+        break;
+      }
       case 'zoom-part-photo': {
         const part = state.parts.find((p) => p.id === target.dataset.partId);
         if (part) openPartLightbox(part, target.dataset.side || 'front');
@@ -2625,10 +3275,10 @@ function attachEventListeners() {
     }
   });
 
-  // Keyboard support for clickable photo previews (Enter/Space)
+  // Keyboard support for clickable photo previews and cards (Enter/Space)
   appRoot?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    const target = event.target.closest('[data-action="zoom-slot"], [data-action="zoom-part-photo"]');
+    const target = event.target.closest('[data-action="zoom-slot"], [data-action="zoom-part-photo"], [data-action="open-detail"]');
     if (!target) return;
     event.preventDefault();
     target.click();
@@ -2650,14 +3300,49 @@ function attachEventListeners() {
       return;
     }
 
-    if (el.id === 'sharpie-manual-input') {
-      validateManualSharpieInput(el.value);
+    if (el.id === 'partnum-manual-input') {
+      validateManualPartIdInput(el.value);
       if (el.value !== state.idInputRaw) {
         el.value = state.idInputRaw;
       }
-      updateSharpieBannerDom();
+      updateFilingPartIdDom();
+      return;
+    }
+
+    if (el.id === 'draft-binNumber') {
+      const cleaned = el.value.replace(/\D/g, '').slice(0, 2);
+      if (el.value !== cleaned) el.value = cleaned;
+      if (state.draft && cleaned) {
+        state.draft.binNumber = formatBinNumber(cleaned);
+      }
     }
   });
+
+  appRoot?.addEventListener(
+    'blur',
+    (event) => {
+      const el = event.target;
+      if (!el) return;
+
+      if (el.id === 'partnum-manual-input') {
+        const padded = formatPartId(el.value);
+        if (isValidPartId(padded)) {
+          state.idInputRaw = padded;
+          el.value = padded;
+          validateManualPartIdInput(padded);
+          updateFilingPartIdDom();
+        }
+        return;
+      }
+
+      if (el.id === 'draft-binNumber') {
+        const formatted = formatBinNumber(el.value);
+        el.value = formatted;
+        if (state.draft) state.draft.binNumber = formatted;
+      }
+    },
+    true
+  );
 
   appRoot?.addEventListener('change', (event) => {
     const el = event.target;
@@ -2665,6 +3350,12 @@ function attachEventListeners() {
 
     if (el.id === 'home-category-select') {
       state.categoryFilter = el.value || 'ALL';
+      updateHomeDynamicSections();
+      return;
+    }
+
+    if (el.id === 'home-sort-select') {
+      state.sortBy = el.value || 'bin-part';
       updateHomeDynamicSections();
       return;
     }
@@ -2693,8 +3384,20 @@ function attachEventListeners() {
       case 'open-settings':
         openModal('settings');
         break;
+      case 'open-ai-export':
+        openModal('ai-export');
+        break;
       case 'install-app':
         handleInstallApp();
+        break;
+      case 'ai-copy-md':
+        await handleAiCopyMarkdown();
+        break;
+      case 'ai-download-md':
+        handleAiDownloadMarkdown();
+        break;
+      case 'ai-download-csv':
+        handleAiDownloadCsv();
         break;
       case 'toggle-show-key': {
         const keyInput = document.getElementById('settings-api-key');
@@ -2714,6 +3417,17 @@ function attachEventListeners() {
         break;
       case 'settings-test':
         await handleSettingsTestConnection();
+        break;
+      case 'settings-request-reset':
+        state.settingsConfirmReset = true;
+        renderModal();
+        break;
+      case 'settings-cancel-reset':
+        state.settingsConfirmReset = false;
+        renderModal();
+        break;
+      case 'settings-confirm-reset':
+        await handleFactoryResetExecute();
         break;
       case 'backup-export':
         await handleExportBackup();
@@ -2758,12 +3472,27 @@ function attachEventListeners() {
   modalRoot?.addEventListener('change', (event) => {
     const el = event.target;
     if (!el) return;
+
+    if (el.id === 'ai-export-include-toss') {
+      state.exportIncludeTossAndOut = Boolean(el.checked);
+      renderModal();
+      return;
+    }
+
+    if (el.id === 'settings-reset-keep-key') {
+      state.settingsResetKeepApiKey = Boolean(el.checked);
+      return;
+    }
+
     if (el.id === 'settings-model-preset') {
       const keyInput = document.getElementById('settings-api-key');
       if (keyInput) state.settingsKeyDraft = keyInput.value;
       state.settingsPreset = el.value;
       renderModal();
-    } else if (el.id === 'backup-import-input' && el.files && el.files[0]) {
+      return;
+    }
+
+    if (el.id === 'backup-import-input' && el.files && el.files[0]) {
       handleInspectBackupFile(el.files[0]);
     }
   });
@@ -2788,24 +3517,20 @@ function attachEventListeners() {
 
   window.addEventListener('benchbuddy:sw-update', (event) => {
     state.swRegistration = event?.detail?.registration || null;
-    showToast('A newer version of BenchBuddy is ready.', {
+    showToast(`BenchBuddy v${APP_VERSION} update is ready.`, {
       type: 'info',
       duration: 0,
       actionLabel: 'Reload',
       onAction: () => {
         const waiting = state.swRegistration?.waiting;
         if (waiting) {
-          let reloaded = false;
-          navigator.serviceWorker?.addEventListener('controllerchange', () => {
-            if (!reloaded) {
-              reloaded = true;
-              window.location.reload();
-            }
-          });
           waiting.postMessage({ type: 'SKIP_WAITING' });
           window.setTimeout(() => {
-            if (!reloaded) window.location.reload();
-          }, 1200);
+            if (!window.__benchbuddySwReloading) {
+              window.__benchbuddySwReloading = true;
+              window.location.reload();
+            }
+          }, 1000);
         } else {
           window.location.reload();
         }

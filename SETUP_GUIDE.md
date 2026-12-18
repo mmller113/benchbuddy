@@ -1,6 +1,6 @@
-# BenchBuddy Setup & User Guide
+# BenchBuddy v2.0 Setup & User Guide
 
-Welcome to **BenchBuddy** — your fast, private, offline-capable electronics workbench inventory and AI triage app.
+Welcome to **BenchBuddy v2.0** — your fast, private, offline-capable electronics workbench triage app, physical bin organizer, and AI project-planning companion.
 
 This guide is written step-by-step for a **Windows Laptop** and a **Google Pixel 9 Pro (Android)** with **zero command-line or Git experience required**. Everything is done with normal mouse clicks and phone taps.
 
@@ -8,40 +8,27 @@ This guide is written step-by-step for a **Windows Laptop** and a **Google Pixel
 
 ## Quick Overview: How Your Data Stays Private
 
-Before you begin, here is how BenchBuddy works:
-
-* **GitHub Pages** only hosts the empty app code (HTML, CSS, JavaScript, and icons). None of your photos, inventory, or API keys are ever uploaded to GitHub.
-* **Your Gemini API Key** is entered inside the app's Settings screen and saved **only on your device** (inside browser `localStorage`). It is sent strictly to Google's Gemini API when you scan a board.
-* **Your Inventory & Board Photos** live **only on your device** (inside browser IndexedDB storage) and move between devices via portable `.zip` backup files that you control.
+* **GitHub Pages** only hosts the empty app files (HTML, CSS, JavaScript, and icons). None of your photos, inventory, or API keys are ever uploaded to GitHub.
+* **Your Gemini API Key** is entered inside BenchBuddy's Settings screen and saved **only on your device** (in browser `localStorage`). It is sent strictly to Google's Gemini API when you analyze a board or load available models.
+* **Your Inventory & Board Photos** live **only on your device** (in browser IndexedDB `BenchBuddyDB_v2`) and move between devices via portable `.zip` backups or lightweight `my_parts_inventory.md` project lists that you control.
 
 ---
 
-## Part 1 — Putting BenchBuddy onto GitHub Pages (No Command-Line Required)
+## Part 1 — Putting BenchBuddy v2.0 onto GitHub Pages (No Command-Line Required)
 
-Hosting BenchBuddy on **GitHub Pages** is 100% free and gives you a permanent HTTPS web address (`https://<your-username>.github.io/<repo-name>/`) that Android Chrome requires for installing BenchBuddy as a real app.
+Choose **Option A** if you are setting up BenchBuddy for the first time, or **Option B** if you already have BenchBuddy v1 on GitHub Pages and are upgrading to **v2.0**.
 
-### Step 1: Sign In to GitHub on Your Windows Laptop
-1. Open **Google Chrome** or **Microsoft Edge** on your Windows laptop.
-2. Go to [https://github.com](https://github.com).
-3. Sign in to your account (or click **Sign up** to create a free account).
-
-### Step 2: Create a New Repository
-1. In the top-right corner of GitHub, click the **`+`** icon and select **New repository**.
-2. Under **Repository name**, type `benchbuddy` (all lowercase, no spaces).
-3. Leave the repository set to **Public** *(free GitHub Pages requires a public repository — remember, your personal data and API key are never uploaded here)*.
-4. Leave the checkboxes ("Add a README file", ".gitignore", "license") **unchecked**.
-5. Click the green **Create repository** button at the bottom.
-
-### Step 3: Upload All BenchBuddy Files (Drag & Drop)
-1. On the next page ("Quick setup"), look for the sentence:
-   *`Get started by creating a new file or uploading an existing file.`*
-   Click the blue **`uploading an existing file`** link.
-2. Open the BenchBuddy folder on your Windows laptop in **File Explorer**.
-3. Select **every file AND the `icons` folder** inside the BenchBuddy folder:
+### Option A: First-Time Setup on GitHub Pages
+1. Open **Google Chrome** or **Microsoft Edge** on your Windows laptop and go to [https://github.com](https://github.com) (sign in or create a free account).
+2. Click the **`+`** icon in the top-right corner -> **New repository**.
+3. Under **Repository name**, type `benchbuddy` (lowercase, no spaces), leave it set to **Public** *(required for free GitHub Pages — remember, your private data and API key are never uploaded here)*, leave the checkboxes unchecked, and click **Create repository**.
+4. On the next screen, click the blue **`uploading an existing file`** link.
+5. Open the BenchBuddy folder on your Windows laptop in **File Explorer** and select **ALL files AND the `icons` folder**:
    * `index.html`
    * `styles.css`
    * `app.js`
    * `db.js`
+   * `export.js` *(powers AI Project-Planner `.md` / `.csv` exports)*
    * `backup.js`
    * `camera.js`
    * `vision.js`
@@ -49,188 +36,161 @@ Hosting BenchBuddy on **GitHub Pages** is 100% free and gives you a permanent HT
    * `sw.js`
    * `README.md`
    * `SETUP_GUIDE.md`
-   * **`icons` folder** *(contains `icon.svg`, `icon-192.png`, `icon-512.png`, and `icon-maskable-512.png`)*
-4. **Drag and drop** all of those selected files and the `icons` folder directly onto the big **"Drag files here to add them to your repository"** box in your browser.
-   > **Important:** Wait a few seconds until all files finish uploading and appear in the list below the box. Double-check that you see `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable-512.png`, and `icons/icon.svg` in the list — those icons are what make BenchBuddy install cleanly onto your Pixel 9 Pro Home Screen!
-5. Scroll to the bottom of the page and click the green **Commit changes** button.
+   * **`icons` folder** *(contains `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`)*
+6. **Drag and drop** all of those files and the `icons` folder onto the big upload box on GitHub. Wait until every file (including `export.js` and the 4 files inside `icons/`) appears in the list, then click the green **Commit changes** button.
+7. Click the **Settings** tab (top bar of your repo) -> **Pages** (left sidebar).
+8. Under **Build and deployment**, set **Source** to **Deploy from a branch**, set **Branch** to **`main`** and **`/ (root)`**, and click **Save**.
+9. Wait about **60 seconds**, refresh the **Pages** tab, and click your live link:
+   **`https://<your-username>.github.io/benchbuddy/`**
 
-*(Tip: If you ever prefer a desktop app for future updates, [GitHub Desktop](https://desktop.github.com/) also works without touching a command prompt.)*
+---
 
-### Step 4: Turn On GitHub Pages
-1. At the top of your new `benchbuddy` repository page, click the **Settings** tab (gear icon on the top bar).
-2. In the left sidebar, scroll down to the **Code and automation** section and click **Pages**.
-3. Under **Build and deployment**:
-   * Set **Source** to **Deploy from a branch**.
-   * Under **Branch**, change `None` to **`main`**, and make sure the folder next to it is set to **`/ (root)`**.
-4. Click **Save**.
+### Option B: Upgrading an Existing BenchBuddy v1 GitHub Pages Site to v2.0
+Already have BenchBuddy v1 running on GitHub Pages? Upgrading to v2.0 takes under two minutes:
 
-### Step 5: Verify Your Live App URL (~60 Seconds)
-1. Wait about **60 seconds**, then refresh the **Settings -> Pages** browser tab.
-2. Near the top of the page, a banner will appear saying:
-   **`Your site is live at https://<your-username>.github.io/benchbuddy/`**
-3. Click **Visit site** (or the link itself). You should see the dark-mode **BenchBuddy** workbench interface load cleanly!
-4. Keep this exact URL handy — you will open it on both your **Google Pixel 9 Pro** and your **Windows Laptop**.
+1. Open your existing `benchbuddy` repository on [https://github.com](https://github.com) in Chrome or Edge on your Windows laptop.
+2. Above the file list on the right side, click **Add file** -> **Upload files**.
+3. Open your BenchBuddy v2.0 folder in Windows **File Explorer**, select all updated files — **making sure to include the brand-new `export.js` file** alongside `index.html`, `styles.css`, `app.js`, `db.js`, `backup.js`, `vision.js`, `manifest.json`, `sw.js`, `SETUP_GUIDE.md`, and `README.md` (and `camera.js` if desired) — and **drag and drop** them onto GitHub's upload box.
+   *(GitHub automatically replaces older files with matching names and adds `export.js`.)*
+4. Scroll down, type an optional note like `Upgrade to BenchBuddy v2.0`, and click the green **Commit changes** button.
+5. Wait about **60 seconds** for GitHub Pages to finish publishing. *(Optional: click the **Actions** tab to watch `pages build and deployment` turn into a green checkmark.)*
+6. Open **BenchBuddy** on your **Google Pixel 9 Pro** (while online):
+   * BenchBuddy v2.0's updated Service Worker (`benchbuddy-cache-v2.0`) automatically clears old v1 cache and reloads the app into **v2.0**!
+   * Confirm you see the **`v2.0`** badge next to **BenchBuddy** in the top header and the **`AI Export (.md)`** icon.
+   * *Still seeing the old v1 header?* Swipe BenchBuddy closed from Android's recent apps switcher and reopen it once (or open your GitHub Pages URL in Chrome and pull down to refresh).
+7. **Fresh `#0001` Numbering:** BenchBuddy v2.0 starts with a clean database (`BenchBuddyDB_v2`) so sequential part numbering starts cleanly at **`Bin 01 • #0001`** (your saved Gemini API key stays intact!). If you ever want to wipe test scans later and restart at `#0001`, open **Settings (Gear)** -> scroll to **Danger Zone** -> tap **Factory Reset / Wipe All Local Inventory** *(leave "Keep my Gemini API key" checked so you don't have to re-paste your key)*.
 
 ---
 
 ## Part 2 — Getting a Free Gemini API Key
 
-BenchBuddy uses Google's **Gemini Vision** AI to read tiny chip markings, explain what mystery boards do, warn about 3.3V vs. 5V logic levels, and give honest `KEEP` / `MAYBE` / `TOSS` verdicts. Google AI Studio offers a generous free tier for personal workbench use.
+BenchBuddy uses Google's **Gemini Vision** AI to read tiny IC laser markings, identify bus interfaces (`I2C`, `SPI`, `UART`), flag `3.3V` vs. `5V` logic warnings, and give candid `KEEP` / `MAYBE` / `TOSS` verdicts.
 
-### Step 1: Open Google AI Studio
-1. Go to [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) in your browser (you can do this on your Windows laptop, or directly in Chrome on your Pixel 9 Pro to make copy-pasting effortless).
-2. Sign in with your regular Google account and accept the terms of service if prompted.
+1. Go to [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) in your browser (on Windows, or directly in Chrome on your Pixel 9 Pro for easy copy-pasting) and sign in with your Google account.
+2. Click **Create API key** (choose the default project or **Create API key in new project** if prompted).
+3. Click **Copy** next to your new key (starts with `AIza...`).
 
-### Step 2: Generate & Copy Your Key
-1. Click the **Create API key** button.
-2. If asked to select a Google Cloud project, choose the default project or click **Create API key in new project**.
-3. Once your key appears (a long string of letters and numbers usually starting with `AIza...`), click the **Copy** button next to it.
-
-### Step 3: Keep Your API Key Safe (NEVER Paste It Into GitHub!)
-> **CRITICAL SECURITY RULE:** **Never** paste your Gemini API key into any file on GitHub (`index.html`, `vision.js`, etc.). Because your GitHub Pages repository is public, anyone on the internet could find and use a key committed to GitHub.
->
-> Instead, you will paste the key **only into BenchBuddy's Settings modal** on your Pixel 9 Pro (in Part 3 below). BenchBuddy stores it privately on your phone inside `localStorage` and never uploads it to GitHub or any third-party server.
-
-*(Tip: If you generated the key on your Windows laptop, the easiest way to get it onto your Pixel 9 Pro is to open `https://aistudio.google.com/apikey` directly in Chrome on your Pixel 9 Pro and tap **Copy**, or use your password manager / Google Keep.)*
+> **CRITICAL SECURITY RULE:** **Never** paste your Gemini API key into any file on GitHub! Because GitHub Pages repositories are public, anything committed to GitHub is visible to everyone. Paste your key **only inside BenchBuddy's Settings screen**, where it stays locked strictly in your device's local browser storage (`localStorage`).
 
 ---
 
-## Part 3 — Installing BenchBuddy on Your Google Pixel 9 Pro
+## Part 3 — Installing BenchBuddy v2.0 on Your Google Pixel 9 Pro
 
-Installing BenchBuddy as a Progressive Web App (PWA) gives it its own Home Screen icon, full-screen layout (no Chrome address bar clutter), and offline access to your entire parts catalog.
+### Step 1: Install as a True Full-Screen Android App
+1. Open **Google Chrome** on your **Google Pixel 9 Pro** and go to your live GitHub Pages URL (`https://<your-username>.github.io/benchbuddy/`).
+2. Tap the **three-dot menu (`⋮`)** in the top-right corner of Chrome.
+3. Tap **"Add to Home screen"** -> tap **"Install"** *(choose **Install**, not "Create shortcut", so it installs as a true standalone full-screen app with offline caching)*.
+4. Open the **BenchBuddy** chip icon from your Pixel 9 Pro Home Screen.
 
-### Step 1: Install BenchBuddy as a Standalone Android App
-1. Open **Google Chrome** on your **Google Pixel 9 Pro**.
-2. Navigate to your live GitHub Pages URL:
-   `https://<your-username>.github.io/benchbuddy/`
-3. Tap the **three-dot menu (`⋮`)** in the top-right corner of Chrome.
-4. Tap **"Add to Home screen"**.
-5. When the dialog pops up asking whether to **Install** the app or create a shortcut, tap **"Install"** *(choose **Install** — not just a plain browser bookmark — so it installs as a true full-screen standalone app with offline caching)*.
-6. Wait a few seconds for Android to finish installing. You'll now see the **BenchBuddy** icon on your Pixel 9 Pro Home Screen (and in your app drawer)!
-
-### Step 2: Enter Your API Key & Test the Connection
-1. Tap the **BenchBuddy** icon on your Pixel 9 Pro Home Screen to open the app.
-2. Tap the **Gear (Settings)** icon in the top-right header *(you will see a pulsing amber dot on the gear whenever no API key is configured yet)*.
-3. Tap the **Gemini API Key** field and paste your copied key from Part 2. *(Tap **Show/Hide** if you want to verify there are no stray spaces.)*
-4. Leave the **Model Selector** on **`gemini-3.5-flash-lite`** (fast, multimodal, and great on the free tier) — or tap **Load Models for My Key** to fetch the live list of every active Gemini model available for your API key.
-5. Tap **Save Settings** (or go straight to **Test Connection**, which automatically saves a working key and model).
-6. Within a couple of seconds, you should see a green success message confirming BenchBuddy can reach Gemini!
+### Step 2: Enter Your API Key & Test Connection
+1. Tap the **Gear (Settings)** icon in the top-right header *(a pulsing amber dot shows whenever no API key is saved yet)*.
+2. Paste your Gemini API key into **Google Gemini API Key** *(tap Show/Hide to confirm there are no stray spaces)*.
+3. Leave **Gemini Vision Model** on **`gemini-3.5-flash-lite`** (fast, multimodal, and generous free tier) — or tap **"Load Models for My Key"** right below the dropdown to fetch a live list of every active Gemini model enabled for your API key!
+4. Tap **Test Connection** — a green confirmation message verifies the connection and automatically saves your key and model.
 
 ### Step 3: Google Pixel 9 Pro Macro Focus Photography Tips
-
-The **Google Pixel 9 Pro** has an outstanding built-in Macro Focus lens that can read laser-etched IC markings smaller than a grain of rice — if you trigger it properly:
-
-* **Hold ~2–3 Inches (5–8 cm) Away:** Bring the Pixel 9 Pro close to the circuit board until you see the **yellow flower icon (Macro Focus)** appear in the bottom-left corner of the Pixel Camera viewfinder. That confirms the phone has automatically locked onto its macro lens.
-* **Use Bright Bench Lighting — and Angle Slightly:** Place the board under a bright desk lamp or workbench LED. Glossy black IC epoxy packages reflect overhead light like mirrors, which can wash out faint laser-etched part numbers. Tilt the board or phone **15–20 degrees** so the light catches the etched text without causing glare.
-* **Steady Your Hands & Tap the Main Chip:** Rest your forearms or wrists on the workbench, tap directly on the biggest black IC chip on the Pixel screen to lock sharp focus, pause half a second, and snap.
-* **Shoot BOTH Front & Back:** Always take a **Front** photo (required for AI analysis), and snap a **Back** photo whenever pinout labels (`VCC`, `GND`, `SDA`, `SCL`), `3.3V/5V` jumpers, or silkscreen model numbers (`GY-BME280`, `TP4056`, etc.) are printed on the underside.
-* **Dictate Bag Stickers with Voice-to-Text:** If the anti-static bag has a faded sticker, tap **"Clue / Text on Bag (Optional)"** and tap the **microphone icon** on your Pixel keyboard to read it aloud. Gemini combines your spoken clue with both photos for near-100% accuracy.
-* **Tear Through a Pile Quickly:**
-  1. Tap **`+ Scan Board`** -> snap Front (and optional Back) -> tap **`Analyze with Gemini`**.
-  2. Grab a Sharpie and write the giant 4-character code (e.g., **`K7M4`**) right onto the anti-static bag.
-  3. Tap **`Save & Scan Next`** to jump straight into the next board!
-  4. If Gemini flags a crusty obsolete board as **`TOSS`** and you drop it right in the trash, tap **`Tossed It — Discard & Scan Next`** so junk doesn't clutter your inventory.
+* **Hold ~2–3 Inches (5–8 cm) Away:** Watch the bottom-left corner of the Pixel Camera viewfinder for the **yellow flower (Macro Focus)** icon to appear — that confirms the Pixel 9 Pro has switched to its macro lens.
+* **Bright Bench Lighting + Slight Angle:** Place the board under a bright bench lamp and tilt the board or phone **15–20 degrees** so overhead LEDs don't create mirror glare across glossy black IC epoxy packages.
+* **Rest Your Wrists & Tap the Main Chip:** Steady your hands on the bench, tap directly on the main IC chip on screen to lock sharp focus, pause half a second, and snap.
+* **Shoot BOTH Front & Back:** Always take a **Front** photo, and take a **Back** photo whenever pinout labels (`VCC`, `GND`, `SDA`, `SCL`), `3.3V`/`5V` jumpers, or silkscreen model numbers are printed on the underside.
+* **Voice-Dictate Bag Stickers:** Tap **"Clue / Text on Bag (Optional)"** and tap the Pixel keyboard microphone icon to read faded AliExpress/Temu sticker text aloud.
 
 ---
 
-## Part 4 — Backing Up & Viewing on Your Windows Laptop / Home Mesh Hard Drive
+## Part 4 — The Physical Bin + Sequential Numeric Bag Workflow
 
-Because BenchBuddy keeps all data privately on your phone, exporting a `.zip` backup takes two taps and gives you both a safe archive and a big-screen catalog on your Windows laptop.
+BenchBuddy v2.0 replaces random codes with a super-fast **physical library filing system** using **4-digit sequential Part Numbers (`#0001`–`#9999`)** and **2-digit Sticky Bins (`Bin 01`–`Bin 99`)**:
+
+### The Golden Rule: Write ONLY `#0001` on the Bag (Never the Bin #!)
+When Gemini finishes analyzing a board, BenchBuddy displays a giant monospace code like **`#0014`** at the top of the review screen:
+* Grab a Sharpie and write **ONLY `0014`** (big and bold) on the anti-static bag.
+* **Do NOT write the bin number on the bag!** Why? Later, if `Bin 01` gets too full or you decide to move all your sensors into `Bin 04`, you simply lift bag `#0014` into `Bin 04` and update its bin number in BenchBuddy — zero crossing out Sharpie ink on plastic bags!
+
+### How Sticky Bins & Upward Numbering Keep You Moving Fast
+* **Sticky Bin Memory (`Bin 01`–`Bin 99`):** Loading a stack of 20 boards into `Bin 02`? Tap **`[ + ]`** on the Bin stepper once to select `02`. BenchBuddy remembers `Bin 02` automatically for every new scan until you step to `Bin 03`.
+* **Always Drops Cleanly at the Back (`Highest + 1`):** BenchBuddy always assigns `Highest Existing Part # + 1` (`#0001`, `#0002`, `#0003`...) and **never backfills deleted gaps**. If you later throw away `#0004` while `#0018` is at the back of your bin, your next scan is still `#0019` — so every new bag drops straight behind the last one in neat numerical order!
+* **Rapid-Fire Triage Buttons:**
+  * Tap **`Save & Scan Next`** to save `#0014`, keep your current sticky Bin selected, and jump straight to the camera for `#0015`.
+  * If Gemini flags an obsolete crusty board as **`TOSS`** and you drop it right in the trash, tap **`Tossed It — Discard & Scan Next`** — BenchBuddy skips saving the junk and keeps `#0014` unused for the next good board!
+
+### Finding & Pulling a Part in 2 Seconds
+1. On the Home screen, tap any **Bin Pill** (like **`Bin 02 (9)`**) right below the search bar — BenchBuddy filters to that bin and **automatically sorts cards in exact `#0001 -> #9999` physical bag order**!
+2. You can also search instantly by Part # (`14` or `0014`), Bin (`bin 2` or `b02`), chip (`BME280`), voltage (`3.3V`), or bus (`I2C`).
+3. When you pull a board out of a bag for a build, tap the inline **`[ - ] Qty [ + ]`** stepper right on the card (or toggle **`Available`** -> **`Reserved / In Project`**) — changes save immediately! When `Qty` hits `0`, BenchBuddy automatically marks it **`Out of Stock (0)`** so AI exports won't recommend parts you're out of.
+
+---
+
+## Part 5 — Planning Projects with Gemini Using `my_parts_inventory.md`
+
+BenchBuddy v2.0 generates a lightweight, token-efficient Markdown catalog (`my_parts_inventory.md`) formatted specifically for AI assistants (Gemini, Claude, ChatGPT, or Antigravity). It includes built-in instructions telling the AI to check your live stock first, cite exact **`Bin ## • #0000`** locations, cross-check `3.3V` vs. `5V` electrical safety, and list any missing parts you still need to order.
+
+### Option A: 1-Tap Copy on Your Google Pixel 9 Pro
+1. Tap the **`AI Export (.md)`** button in BenchBuddy's top header.
+2. Leave **"Include TOSS / Out-of-Stock items"** unchecked *(so the AI only plans with useful parts you actually have in stock)*.
+3. Tap **`Copy Inventory for AI Chat`**.
+4. Open the **Gemini** app (or ChatGPT/Claude), tap **Paste**, type your project idea at the bottom, and hit send!
+
+### Option B: Download `.md` File on Your Windows Laptop (or Pixel)
+1. Click **`AI Export (.md)`** in BenchBuddy's top header.
+2. Click **`Download my_parts_inventory.md`** to save `my_parts_inventory_YYYY-MM-DD.md` *(you can also click **`Download .CSV (Excel)`** anytime to open your full catalog in Microsoft Excel or Google Sheets)*.
+3. Open Gemini (or Claude / ChatGPT / Antigravity) on your Windows laptop and **attach/upload** `my_parts_inventory_YYYY-MM-DD.md`.
+
+### Ready-to-Paste Sample Prompts to Ask Gemini
+Try pasting any of these right along with your BenchBuddy inventory:
+
+> **Prompt 1 — Solar Battery Weather Display:**
+> *"Look through my BenchBuddy inventory file. I want to build a solar-assisted, battery-powered indoor/outdoor weather display. Which exact parts from my bins (please cite `Bin ##` and `Part #0000`) can I pull right now, how should they wire together safely considering `3.3V` vs. `5V` logic levels and I2C/SPI pins, and what missing parts (batteries, solar panel, resistors, enclosure) do I still need to order?"*
+
+> **Prompt 2 — Portable E-Ink Luggage / Desk Tag:**
+> *"Using my BenchBuddy inventory, can I build a rechargeable E-ink desk or luggage tag? Tell me which exact `Bin ## • #0000` microcontroller, battery charger, voltage regulator, and display I should grab, flag any voltage-level gotchas, and list anything missing."*
+
+> **Prompt 3 — Zero-Shopping Weekend Build Ideas:**
+> *"Look ONLY at the `Available` (`Qty > 0`) components in my BenchBuddy inventory and suggest 3 fun, practical weekend electronics projects I can build 100% from parts I already have in my bins right now — with exact `Bin ## • #0000` pull lists and pin-to-pin wiring summaries."*
+
+---
+
+## Part 6 — Full `.zip` Photo Backups & Windows Laptop Viewing
+
+While `my_parts_inventory.md` is lightweight text for AI chats, a **`.zip` Full Vault Backup** saves **everything** — all v2 metadata (`binNumber`, `interfaceBus`, `operatingVoltage`, `statusTag`, `quantity`, notes) PLUS crisp `.jpg` Front and Back photos (`images/0014_front.jpg`, `images/0014_back.jpg`).
 
 ### Step 1: Export a `.zip` Backup from Your Pixel 9 Pro
-1. Open **BenchBuddy** on your Pixel 9 Pro.
-2. Tap the **Backup / Restore** button in the top header.
-3. Tap **Export Backup (`.zip`)**.
-4. BenchBuddy bundles your entire catalog (`inventory.json`) and a clean `images/` folder of compressed `.jpg` photos (`K7M4_front.jpg`, `K7M4_back.jpg`, etc.) into a single date-stamped file:
-   `BenchBuddy_Backup_YYYY-MM-DD_Nparts.zip` *(for example, `BenchBuddy_Backup_2026-12-16_62parts.zip`)*.
-5. Android saves this file into your Pixel's **Downloads** folder.
+1. Tap the **Backup / Restore** button in BenchBuddy's top header.
+2. Tap **Export Backup (`.zip`)**.
+3. BenchBuddy creates a date-stamped archive in your Pixel's **Downloads** folder:
+   `BenchBuddy_v2_Backup_YYYY-MM-DD_XXparts.zip`
 
-### Step 2: Copy the `.zip` File to Your Windows Laptop or Home Mesh Drive
+### Step 2: Copy to Your Windows Laptop or Home Mesh Network Drive
+* **Quick Share (Wireless):** Open Pixel **Files** -> **Downloads** -> long-press the `.zip` -> **Share** -> **Quick Share** -> pick your Windows laptop.
+* **USB-C Cable:** Plug into Windows -> tap Pixel USB notification -> **File Transfer** -> copy from `This PC -> Pixel 9 Pro -> Internal shared storage -> Download`.
+* **Google Drive:** Share the `.zip` to Google Drive, then download on Windows.
+* **Home Mesh Network USB Hard Drive:** Copy the `.zip` onto your router's network drive (e.g., `\\<router-ip>\Backup\BenchBuddy\`) for long-term archiving. *(You can also unzip it in Windows Explorer anytime to view raw `.jpg` photos and `inventory.json`.)*
 
-Use whichever transfer method you like best:
-
-* **Option A — Quick Share (Fast & Wireless):**
-  1. On your Pixel 9 Pro, open the **Files** app -> **Downloads**.
-  2. Long-press `BenchBuddy_Backup_YYYY-MM-DD_Nparts.zip` -> tap **Share** -> **Quick Share**.
-  3. Select your Windows laptop to send the `.zip` directly over local Wi-Fi.
-* **Option B — USB-C Cable:**
-  1. Plug your Pixel 9 Pro into your Windows laptop with a USB-C cable.
-  2. Swipe down on your Pixel notification shade, tap **"Charging this device via USB"**, and select **File Transfer**.
-  3. On Windows, open File Explorer -> `This PC -> Pixel 9 Pro -> Internal shared storage -> Download` and copy the `.zip` file to your laptop.
-* **Option C — Google Drive:**
-  1. Share the `.zip` from Pixel **Downloads** to a folder in **Google Drive**.
-  2. Download it on your Windows laptop whenever you want to browse on a big screen.
-* **Option D — Home Mesh Network USB Hard Drive:**
-  1. Copy the `.zip` file from your Windows laptop (or directly from your Pixel using an SMB-capable file manager) into a folder on your home mesh network hard drive (for example, `\\<router-ip>\Backup\BenchBuddy\`).
-  2. Keeping date-stamped `.zip` files on your mesh drive gives you a permanent, human-readable archive (you can even unzip it in Windows Explorer anytime to browse the raw `.jpg` photos and `inventory.json`).
-
-### Step 3: Load & Browse Your Catalog on Your Windows Laptop
-1. Open **Google Chrome** or **Microsoft Edge** on your Windows laptop.
-2. Go to your exact same GitHub Pages URL:
-   `https://<your-username>.github.io/benchbuddy/`
-   *(Note: You do **not** need to enter a Gemini API key on your laptop unless you also plan to run AI scans from your laptop.)*
-3. Click the **Backup / Restore** button in the top header.
-4. Under **Import Backup (`.zip`)**, choose your `BenchBuddy_Backup_YYYY-MM-DD_Nparts.zip` file.
-5. BenchBuddy previews how many parts and photos are inside the backup and gives you two clear choices:
-   * **Replace Entire Inventory** *(Recommended for your Windows laptop)*: Clears the laptop's old snapshot and creates a clean, exact mirror of your Pixel 9 Pro backup (so any parts you deleted on your phone are also gone on your laptop).
-   * **Merge / Update**: Keeps existing parts already on this device, adds any new Sharpie IDs from the `.zip`, and updates matching Sharpie IDs. Ideal if you edited notes on one device and don't want to lose newer scans on the other.
-6. Now enjoy the wide 2–3 column desktop grid! Type a Sharpie code like `K7` into the search bar to jump straight to `K7M4`, search by spec like `3.3V`, `I2C`, or `ESP32`, and click any board photo to zoom in with your mouse wheel.
+### Step 3: Open & Browse on Your Windows Laptop
+1. Open **Google Chrome** or **Microsoft Edge** on Windows and open your exact same GitHub Pages URL (`https://<your-username>.github.io/benchbuddy/`). *(You don't need to enter an API key on Windows unless you want to run AI scans there.)*
+2. Click **Backup / Restore** -> **Choose `.zip` Backup File** -> select your `BenchBuddy_v2_Backup_*.zip`.
+3. Choose an import mode:
+   * **Replace Entire Inventory** *(Recommended for a clean Windows laptop mirror)*: Replaces the laptop's previous snapshot with an exact 1-to-1 mirror of your Pixel 9 Pro catalog.
+   * **Merge / Update**: Keeps existing parts on the device, adds new Part `#`s from the backup, and updates matching Part `#`s.
 
 ---
 
-## Part 5 — Updating BenchBuddy Later (GitHub Pages + Pixel 9 Pro)
-
-Whenever you get updated BenchBuddy files (for example, new features or updated Gemini model defaults), updating your live app takes under two minutes — still with **zero command-line tools**, and **without losing your saved inventory or API key**:
-
-### Step 1: Upload the Updated Files on GitHub (Windows Laptop)
-1. Open your `benchbuddy` repository on [https://github.com](https://github.com) in Chrome or Edge on your Windows laptop.
-2. Above the file list on the right side, click the **Add file** button -> choose **Upload files**.
-3. Open your updated BenchBuddy folder in Windows **File Explorer**, select the updated files (such as `vision.js`, `app.js`, `styles.css`, `sw.js`, `SETUP_GUIDE.md`, and `README.md` — or select all files), and **drag and drop** them onto GitHub's upload box.
-   *(GitHub automatically replaces the old files that have the same names.)*
-4. Scroll to the bottom, optionally type a short note like `Update Gemini models`, and click the green **Commit changes** button.
-
-### Step 2: Wait ~60 Seconds for GitHub Pages to Republish
-1. Wait about **60 seconds** while GitHub Pages publishes your updated files.
-2. *(Optional)* You can click the **Actions** tab at the top of your repository to watch the **`pages build and deployment`** circle turn into a green checkmark.
-
-### Step 3: Reload BenchBuddy on Your Google Pixel 9 Pro
-1. Open the **BenchBuddy** app on your **Google Pixel 9 Pro** (while connected to Wi-Fi or mobile data).
-2. BenchBuddy checks for updates automatically in the background. When the new version finishes downloading, a banner appears at the bottom saying **"A newer version of BenchBuddy is ready"** with a **Reload** button — tap **Reload**!
-3. If you don't see the Reload button right away, swipe BenchBuddy closed from your Android recent apps switcher and reopen it once (or open your GitHub Pages URL in Chrome and pull down to refresh).
-4. **Your data is safe:** Updating the app files on GitHub Pages never erases your IndexedDB inventory, saved photos, or Gemini API key. *(Exporting a quick `.zip` backup first is still a great habit!)*
-
----
-
-## Part 6 — Troubleshooting & FAQ
+## Part 7 — Troubleshooting & FAQ
 
 ### Does BenchBuddy work offline?
-**Yes!** After your first visit (or installing it on your Pixel 9 Pro), BenchBuddy caches its interface locally. Browsing your inventory, instant search & filtering, zooming into saved photos, editing notes/quantities, adding boards via **Manual Entry**, and exporting/importing `.zip` backups all work **100% offline**. Only **Analyze with Gemini**, **Load Models for My Key**, and **Test Connection** require an internet connection.
+**Yes!** Once installed or opened once, browsing your bins, searching, zooming photos, adjusting quantities/statuses, **Manual Add**, **`AI Export (.md)`** / `.csv`, and **`.zip` Backup/Restore** all work **100% offline**. Only **Analyze with Gemini**, **Load Models for My Key**, and **Test Connection** need an internet connection.
 
-### What if a photo is slightly blurry or the chip markings are faded?
-BenchBuddy tells Gemini to give its best educated guess clearly in the summary rather than crashing or making up fake certainty. If a scan comes back uncertain:
-1. Move your Pixel 9 Pro to **2–3 inches away** and wait for the **yellow flower Macro Focus** icon.
-2. Tilt the board slightly to remove overhead lamp glare from shiny black epoxy chips.
-3. Add a **Back** photo if there are pin labels or silkscreen model numbers on the underside.
-4. Type or voice-dictate any text from the anti-static bag sticker into **Clue / Text on Bag**.
+### What if Google releases a newer Gemini model or retires an older one (HTTP 404)?
+You never need to edit code or re-upload to GitHub!
+1. Tap **Settings (Gear)**.
+2. Tap **"Load Models for My Key"** right beneath the **Gemini Vision Model** dropdown. BenchBuddy queries Google AI Studio live and populates **"Active Models for Your Key"** with every working model available to your key!
+3. Pick **`gemini-3.5-flash-lite`** (or any active model from the list, or **Custom Model Override...**) and tap **Test Connection**.
 
-### What if Google releases a newer Gemini model (or retires an older one)?
-You never need to edit code or re-upload anything to GitHub!
-1. Tap the **Gear (Settings)** icon in BenchBuddy.
-2. Tap **Load Models for My Key** right next to the Gemini Vision Model dropdown. BenchBuddy asks Google AI Studio live for every currently active Gemini model that works with your API key and adds them under **Active Models for Your Key** in the dropdown!
-3. Pick any active model from the list (or pick **Custom Model Override...** to type a model ID manually), then tap **Test Connection** to verify and save it.
+### What if a photo is blurry or chip markings are faded?
+Gemini will clearly state its best educated guess in the summary instead of crashing. To get a sharper read: pull back to **2–3 inches** until the Pixel's **yellow flower Macro Focus** icon locks, tilt slightly to eliminate lamp glare, add a **Back** photo, or voice-dictate any bag sticker text into **Clue / Text on Bag**.
 
-### Why am I seeing "Invalid API Key", "Model Not Found (404)", or "Quota Exceeded"?
-* **Invalid API Key:** Open **Settings**, tap **Show/Hide** on your key, make sure there are no accidental spaces or missing characters, and re-paste cleanly from `https://aistudio.google.com/apikey`.
-* **Model Not Found (HTTP 404):** Google periodically retires older preview or legacy Gemini models. Open **Settings**, switch to **`gemini-3.5-flash-lite`** (or tap **Load Models for My Key** to pick an active model), and tap **Test Connection**.
-* **Quota / Rate Limit Exceeded:** Google AI Studio's free tier has per-minute and daily request limits. Wait 60 seconds and try again, or switch to **`gemini-3.5-flash-lite`** (which offers the fastest speed and most generous free-tier allowance).
+### Why am I seeing "Invalid API Key" or "Quota Exceeded"?
+* **Invalid API Key:** Open **Settings**, tap **Show/Hide** to check for stray spaces, and re-paste cleanly from `https://aistudio.google.com/apikey`.
+* **Quota / Rate Limit Exceeded:** Google AI Studio's free tier has per-minute and daily limits. Wait 60 seconds and retry, or ensure **`gemini-3.5-flash-lite`** is selected for the fastest speed and most generous free-tier allowance.
 
-### Why are some letters and numbers missing from Sharpie IDs?
-Thick Sharpie ink bleeds on slick plastic anti-static bags, making characters like `0` and `O`, or `5` and `S`, impossible to tell apart months later. BenchBuddy uses a strict **25-character Sharpie-safe alphabet** (390,625 unique 4-character codes) that bans all 11 look-alike characters:
-
-| Status | Characters | Why |
-| :--- | :--- | :--- |
-| **Allowed Numbers (5)** | `3`, `4`, `6`, `7`, `9` | Distinct shapes even with thick marker bleed |
-| **Allowed Letters (20)** | `A`, `C`, `D`, `E`, `F`, `G`, `H`, `J`, `K`, `M`, `N`, `P`, `Q`, `R`, `T`, `U`, `V`, `W`, `X`, `Y` | Clear uppercase strokes with no numeric twins |
-| **Banned (11)** | `0`/`O`, `1`/`I`/`L`, `2`/`Z`, `5`/`S`, `8`/`B` | Commonly confused when handwritten with a Sharpie |
-
-*(If you already wrote a valid 4-character code on a bag, you can tap **Edit ID** during triage to type it in, or tap **Re-roll ID** anytime to generate a fresh unused code.)*
+### How do I wipe test scans and start fresh at `Bin 01 • #0001`?
+Open **Settings (Gear)** -> scroll down to **Danger Zone** -> tap **Factory Reset / Wipe All Local Inventory** -> leave **"Keep my Gemini API key"** checked (if desired) -> confirm **Yes, Wipe Everything & Reset to #0001**.

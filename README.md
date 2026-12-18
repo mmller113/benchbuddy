@@ -1,35 +1,45 @@
-# BenchBuddy — AI Electronics Workbench Triage & Inventory PWA
+# BenchBuddy v2.0 — AI Electronics Workbench Triage, Bin Organizer & AI Project Planner PWA
 
-**BenchBuddy** is a fast, zero-bloat, offline-capable Progressive Web App (PWA) built to identify, triage, label, and catalog mystery circuit boards, breakout modules, sensors, and microcontrollers straight from your electronics workbench.
+**BenchBuddy v2.0** is a fast, zero-bloat, offline-capable Progressive Web App (PWA) for organizing mystery electronics breakout boards, sensors, displays, power modules, and microcontrollers — and turning your physical parts bins into an AI-ready inventory for planning new builds.
 
-> **New here? Start with the click-by-click [SETUP_GUIDE.md](./SETUP_GUIDE.md)** — written specifically for a **Windows Laptop** and **Google Pixel 9 Pro** with zero command-line or Git knowledge required.
+> **New here or upgrading from v1? Read the click-by-click [SETUP_GUIDE.md](./SETUP_GUIDE.md)** — written specifically for a **Windows Laptop** and **Google Pixel 9 Pro** with zero command-line or Git experience required.
 
 ---
 
 ## Key Features
 
-* **AI Vision Triage (Gemini Vision):** Snap a macro photo of the **Front** (and optional **Back**) of any mystery board plus an optional voice-dictated bag sticker clue. Gemini reads IC laser markings, silkscreen model numbers, and pin headers to return:
-  * Plain-English summary & recognizable part name
-  * Main chip / IC identification & category
-  * Practical maker project ideas
-  * Key specs, bus & pinout summary
-  * Explicit **3.3V vs. 5V logic level warning**
-  * Honest **`KEEP`** / **`MAYBE`** / **`TOSS`** obsolescence verdict with reasoning
-* **Sharpie-Bleed-Safe 4-Character Bag IDs:** Automatically generates collision-free 4-character uppercase codes (e.g., `K7M4`) using a 25-character unambiguous alphabet—displayed in giant high-contrast monospace labels for writing directly on anti-static bags with a thick Sharpie.
-* **Rapid Workbench Momentum:** One-handed mobile dark mode (`48px+` touch targets), **`Save & Scan Next`** rapid-triage flow, **`Tossed It — Discard & Scan Next`** quick-discard button, and offline **Manual Entry**.
-* **Client-Side Image Compression & Zoom Lightbox:** Automatically resizes Pixel 9 Pro photos on-device to `1600px` max edge (`0.82` JPEG quality, ~150–300 KB) and includes a full-screen pinch/wheel zoom photo inspector for reading tiny SMD pin labels without a magnifying glass.
-* **100% Client-Side Privacy & Offline Support:** Zero backend servers and zero accounts. All parts and photos live locally in IndexedDB (`BenchBuddyDB`), your Gemini API key stays strictly in local browser `localStorage` (`benchbuddy_gemini_api_key`), and a Service Worker caches the app shell for offline use.
-* **Portable `.zip` Backups:** Export a date-stamped archive (`BenchBuddy_Backup_YYYY-MM-DD_Nparts.zip`) containing clean `inventory.json` plus an `images/` folder (`{ID}_front.jpg`, `{ID}_back.jpg`), and import with either **Merge / Update** or **Replace Entire Inventory** on your Windows laptop or home mesh network drive.
+* **AI Vision Triage (Gemini Vision):** Snap a macro photo of the **Front** (and optional **Back**) of any mystery board plus an optional voice-dictated bag sticker clue. Gemini reads IC laser markings, silkscreen model numbers, and pinouts to return 11 structured fields:
+  * Recognizable Part Name, Main Chip / IC, and Category
+  * **Operating Voltage** (e.g., `3.3V Only`, `5V USB In -> 3.3V Out`) & **Interface / Bus** (`I2C`, `SPI`, `UART`, `GPIO / PWM`, etc.)
+  * Explicit **3.3V vs. 5V logic voltage safety warning**
+  * Plain-English summary, practical maker project ideas, and key specs/pinout
+  * Candid **`KEEP`** / **`MAYBE`** / **`TOSS`** obsolescence verdict with justification
+* **Sequential 4-Digit Part Numbers (`#0001`–`#9999`) & Sticky 2-Digit Bins (`Bin 01`–`Bin 99`):**
+  * Strictly upward `Highest + 1` auto-increment (never backfills deleted gaps) so new anti-static bags always drop cleanly at the back of a bin in numerical order.
+  * Sticky bin memory (`benchbuddy_last_bin`) pre-fills your active bin across rapid batch scans, with large `48px+` **`[ - ]`** / **`[ + ]`** steppers.
+  * Write **ONLY `#0014`** on the bag (never the bin #) so bags can be reorganized across bins anytime without crossing out Sharpie labels.
+* **AI Project-Planner Export (`my_parts_inventory.md` + 1-Tap Clipboard Copy + `.csv`):**
+  * Generates a clean, token-efficient Markdown catalog sorted by `Bin ##` and `#0000`, complete with AI Planner instructions, Quick Summary Index table, and detailed specs/pinouts/voltage warnings.
+  * Excludes `TOSS` and `Out of Stock (0)` items by default (with an optional toggle to include all).
+  * 1-tap **Copy Inventory for AI Chat** (Pixel 9 Pro), **Download `my_parts_inventory.md`** (Windows/Desktop), or **Download `.CSV` (Excel)**.
+* **Dynamic Bin Pills & Live Stock Tracking:**
+  * Tap any populated Bin Pill (`Bin 01 (14)`, `Bin 02 (9)`, …) to filter and auto-sort in exact `#0001 -> #9999` physical bag order.
+  * Adjust **`[ - ] Qty [ + ]`** and toggle **`Available` / `Reserved / In Project`** directly on inventory cards (auto-badges **`Out of Stock (0)`** when quantity reaches `0`).
+* **Live Gemini Model Discovery & Resilient Offline PWA:**
+  * Defaults to **`gemini-3.5-flash-lite`** (with automatic migration of legacy `gemini-2.5-*` presets), plus a **"Load Models for My Key"** button in Settings that queries Google AI Studio live for every active model enabled on your API key.
+  * Client-side `1600px` / `0.82` JPEG Canvas compression (~150–300 KB) + pinch/wheel zoom photo lightbox.
+  * 100% client-side privacy: IndexedDB (`BenchBuddyDB_v2`) for inventory & photos, `localStorage` (`benchbuddy_gemini_api_key`) for your API key, double-confirmed **Factory Reset**, and portable **`.zip` Full Vault Backups** (`BenchBuddy_v2_Backup_YYYY-MM-DD_XXparts.zip`).
 
 ---
 
 ## Architecture
 
-* **Hosting:** 100% static files designed for **GitHub Pages** (`https://<username>.github.io/<repo-name>/`) using strictly relative paths (`./`) everywhere so subpath hosting works cleanly without 404s.
-* **Storage:** Browser IndexedDB (`BenchBuddyDB` / object store `parts`) for structured records and compressed JPEG data URLs; `localStorage` for API key and Gemini model preferences.
-* **AI Client:** Direct browser `POST` calls to `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with structured JSON output (`gemini-3.5-flash-lite` default, `gemini-3.8-flash`, `gemini-3-flash-preview`, live **"Load Models for My Key"** discovery via `GET /v1beta/models`, or custom model override).
-* **Offline PWA:** Relative-path `manifest.json`, SVG + PNG icons (including maskable Android icon), and `sw.js` Service Worker caching core assets while never caching Gemini API traffic.
-* **Backup Engine:** Uses `JSZip` with a built-in pure-JavaScript ZIP fallback (`STORE` mode) for resilient offline export and import.
+* **Hosting:** 100% static files designed for **GitHub Pages** (`https://<username>.github.io/<repo-name>/`) using strictly relative paths (`./`) everywhere for zero-404 subpath hosting.
+* **Storage:** IndexedDB (`BenchBuddyDB_v2` / object store `parts`, indexed on `binNumber`, `createdAt`, `updatedAt`, `category`, `verdict`, `statusTag`) + `localStorage` for API key, Gemini model preference, and sticky `benchbuddy_last_bin`.
+* **AI Client (`vision.js`):** Direct browser `POST` to `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with 11-field structured JSON schema, plus live `GET /v1beta/models` discovery (`listAvailableModels`).
+* **AI Export Engine (`export.js`):** Pure client-side generator for `my_parts_inventory_YYYY-MM-DD.md`, clipboard copy with mobile fallback, and UTF-8 BOM RFC-4180 `.csv` export.
+* **Backup Engine (`backup.js`):** `JSZip` integration with built-in RFC-compliant pure-JavaScript ZIP fallback (`STORE` + `DecompressionStream` `DEFLATE`) for offline `.zip` export and merge/replace import.
+* **Offline PWA (`sw.js` & `manifest.json`):** Relative-path standalone manifest, SVG + PNG/maskable icons, and `benchbuddy-cache-v2.0` Service Worker with immediate `skipWaiting()` + old-cache cleanup + `controllerchange` auto-reload, while strictly bypassing `generativelanguage.googleapis.com`.
 
 ---
 
@@ -37,38 +47,30 @@
 
 ```text
 Project_BenchBuddy/
-├── index.html          # Semantic PWA shell, viewport meta, Tailwind config, SW registration
-├── styles.css          # Modern Workbench Dark Mode theme, giant Sharpie badges, responsive layout
-├── app.js              # Main UI controller, Sharpie-first search/filter, rapid-triage & modals
-├── db.js               # IndexedDB CRUD layer (BenchBuddyDB) & Sharpie-safe ID generator
+├── index.html          # v2.0 semantic PWA shell, Tailwind config, SW auto-reload bootstrap
+├── styles.css          # Modern Workbench Dark Mode, dual BIN ## • #0000 badges, 48px+ steppers
+├── app.js              # Main UI controller, Bin Pills bar, inline stock controls & modals
+├── db.js               # BenchBuddyDB_v2 IndexedDB CRUD, 0001–9999 sequential IDs, sticky bins, Factory Reset
+├── export.js           # AI Project-Planner Markdown (my_parts_inventory.md), clipboard & CSV export
+├── backup.js           # Portable v2 .zip photo+JSON vault export & merge/replace import
 ├── camera.js           # Dual-photo capture, 1600px Canvas JPEG compression & zoom lightbox
-├── vision.js           # Gemini Vision REST client, live model discovery & structured JSON parsing
-├── backup.js           # Portable .zip export & merge/replace import (JSZip + pure-JS fallback)
-├── manifest.json       # Installable Android/Desktop PWA manifest (relative paths)
-├── sw.js               # Offline-capable Service Worker (relative paths, bypasses Gemini API)
+├── vision.js           # Gemini Vision 11-field REST client, gemini-3.5-flash-lite & live model discovery
+├── manifest.json       # Installable BenchBuddy v2.0 PWA manifest (relative paths)
+├── sw.js               # Offline Service Worker (benchbuddy-cache-v2.0, auto-purges v1 caches)
 ├── icons/
 │   ├── icon.svg                # Scalable workbench chip SVG icon
 │   ├── icon-192.png            # 192×192 PNG app icon
 │   ├── icon-512.png            # 512×512 PNG app icon
 │   └── icon-maskable-512.png   # 512×512 Android adaptive/maskable PNG icon
-├── SETUP_GUIDE.md      # Zero-jargon click-by-click setup for GitHub Pages, Pixel 9 Pro & Windows
-└── README.md           # Project overview & reference
+├── SETUP_GUIDE.md      # Click-by-click setup, v1->v2 upgrade, bin filing & AI project guide
+└── README.md           # Project overview & architecture reference
 ```
-
----
-
-## Sharpie-Safe 4-Character ID Alphabet
-
-To prevent ink-bleed confusion on slick anti-static bags, BenchBuddy generates random 4-character IDs from a strict **25-character alphabet** ($25^4 = 390,625$ unique combinations):
-
-* **Allowed (25):** `3 4 6 7 9 A C D E F G H J K M N P Q R T U V W X Y`
-* **Banned (11):** `0`, `O`, `1`, `I`, `L`, `2`, `Z`, `5`, `S`, `8`, `B`
 
 ---
 
 ## Quick Start
 
-1. Follow **[SETUP_GUIDE.md](./SETUP_GUIDE.md)** to drag-and-drop this repository onto **GitHub Pages** (no CLI needed).
+1. Follow **[SETUP_GUIDE.md](./SETUP_GUIDE.md)** to publish (or upgrade from v1) on **GitHub Pages** via browser drag-and-drop — remember to include **`export.js`** and the **`icons/`** folder.
 2. Create a free Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) *(never commit it to GitHub)*.
-3. Open your GitHub Pages URL in **Google Chrome** on your **Google Pixel 9 Pro**, tap **`⋮` -> Add to Home screen -> Install**, paste your API key in **Settings**, and start scanning!
-4. Export `.zip` backups anytime to archive on a home mesh drive or load in Chrome/Edge on your **Windows laptop**.
+3. Install BenchBuddy on your **Google Pixel 9 Pro** via Chrome (`⋮` -> **Add to Home screen** -> **Install**), paste your API key in **Settings**, tap **Test Connection**, and start filing parts into **`Bin 01` • `#0001`**!
+4. Tap **`AI Export (.md)`** anytime to copy/download `my_parts_inventory.md` for Gemini project planning, or export a full **`.zip` Backup** for your Windows laptop or home mesh network drive.

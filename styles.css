@@ -1845,6 +1845,555 @@ body {
   opacity: 0.92;
 }
 
+/* ==========================================================================
+   BenchBuddy v2.0 — Sequential Part #, Sticky Bins, Inline Stock & AI Export
+   ========================================================================== */
+
+.bb-brand-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.bb-version-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--bb-font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  background: var(--bb-amber-soft);
+  color: #fde68a;
+  border: 1px solid var(--bb-amber-border);
+  line-height: 1.2;
+}
+
+.bb-ai-export-btn {
+  min-height: 48px;
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--bb-radius-md);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(14, 165, 233, 0.14) 100%);
+  border: 1.5px solid var(--bb-cyan-border);
+  color: #e0f2fe;
+  font-size: 0.84rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.bb-ai-export-btn:hover {
+  background: rgba(56, 189, 248, 0.3);
+  border-color: var(--bb-cyan);
+  color: #ffffff;
+}
+
+.bb-ai-export-label {
+  display: none;
+}
+
+@media (min-width: 520px) {
+  .bb-ai-export-label {
+    display: inline;
+  }
+}
+
+/* Dual Location Badge: BIN 02 • #0014 */
+.bb-location-cluster {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  border: 2px solid #cbd5e1;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.55);
+  background: #f8fafc;
+}
+
+.bb-bin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.28rem 0.55rem;
+  background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+  color: #f0f9ff;
+  font-family: var(--bb-font-mono);
+  font-size: 0.86rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.bb-partnum-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem 0.65rem;
+  background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+  color: #0f172a;
+  font-family: var(--bb-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.38rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.bb-location-cluster--hero {
+  border-radius: 0.9rem;
+  border-width: 3px;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.6);
+}
+
+.bb-location-cluster--hero .bb-bin-badge {
+  font-size: 1.15rem;
+  padding: 0.55rem 0.95rem;
+}
+
+.bb-location-cluster--hero .bb-partnum-badge {
+  font-size: clamp(2.4rem, 9vw, 3.6rem);
+  padding: 0.45rem 1.05rem;
+  letter-spacing: 0.1em;
+}
+
+/* Dynamic Horizontal Bin Pills Bar */
+.bb-bin-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.1rem 0 0.25rem;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.bb-bin-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.bb-bin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1.5px solid var(--bb-border);
+  background: var(--bb-surface);
+  color: var(--bb-text-secondary);
+  font-family: var(--bb-font-mono);
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.bb-bin-pill:hover {
+  border-color: var(--bb-cyan-border);
+  color: var(--bb-text);
+}
+
+.bb-bin-pill.is-active {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.24) 0%, rgba(2, 132, 199, 0.22) 100%);
+  border-color: var(--bb-cyan);
+  color: #f0f9ff;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.bb-filter-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .bb-filter-selects {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+}
+
+.bb-filter-selects .bb-select {
+  flex: 1 1 160px;
+}
+
+/* Status Pills (Available / Reserved / Out of Stock) */
+.bb-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 0.22rem 0.58rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.bb-status-pill--available {
+  background: var(--bb-keep-soft);
+  color: #6ee7b7;
+  border-color: var(--bb-keep-border);
+}
+
+.bb-status-pill--reserved {
+  background: var(--bb-amber-soft);
+  color: #fde68a;
+  border-color: var(--bb-amber-border);
+}
+
+.bb-status-pill--out {
+  background: var(--bb-toss-soft);
+  color: #fecaca;
+  border-color: var(--bb-toss-border);
+}
+
+/* Compact Spec Micro-Tags on Cards (Voltage & Bus) */
+.bb-spec-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.bb-spec-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--bb-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.48rem;
+  border-radius: 0.4rem;
+  background: var(--bb-bg-deep);
+  border: 1px solid var(--bb-border);
+  color: var(--bb-text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bb-spec-tag--voltage {
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+.bb-spec-tag--bus {
+  color: #bae6fd;
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+/* Card Clickable Main Area + Inline Quick Stock Bar */
+.bb-part-card-click {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.bb-part-card-quickbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: rgba(11, 17, 32, 0.72);
+  border-top: 1px solid var(--bb-border);
+}
+
+.bb-card-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--bb-bg);
+  border: 1px solid var(--bb-border);
+  border-radius: 0.55rem;
+  padding: 0.15rem;
+}
+
+.bb-card-step-btn {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 0.4rem;
+  border: 1px solid var(--bb-border);
+  background: var(--bb-surface);
+  color: var(--bb-text);
+  font-size: 1.15rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.bb-card-step-btn:hover {
+  background: var(--bb-surface-hover);
+  border-color: var(--bb-cyan-border);
+}
+
+.bb-card-qty-label {
+  min-width: 52px;
+  text-align: center;
+  font-family: var(--bb-font-mono);
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--bb-text);
+  padding: 0 0.2rem;
+}
+
+.bb-card-status-btn {
+  min-height: 44px;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--bb-border);
+  background: var(--bb-surface);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.bb-card-status-btn--available {
+  background: var(--bb-keep-soft);
+  border-color: var(--bb-keep-border);
+  color: #6ee7b7;
+}
+
+.bb-card-status-btn--reserved {
+  background: var(--bb-amber-soft);
+  border-color: var(--bb-amber-border);
+  color: #fde68a;
+}
+
+.bb-card-status-btn--out {
+  background: var(--bb-toss-soft);
+  border-color: var(--bb-toss-border);
+  color: #fecaca;
+}
+
+/* Physical Filing Top Banner (Screen 2 Step B: Giant #0014 + Sticky Bin Stepper) */
+.bb-filing-banner {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  border: 2px solid var(--bb-amber-border);
+  border-radius: var(--bb-radius-xl);
+  padding: 1.15rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.45);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: center;
+}
+
+@media (min-width: 680px) {
+  .bb-filing-banner {
+    grid-template-columns: 1.35fr 1fr;
+    padding: 1.35rem;
+  }
+}
+
+.bb-filing-part-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.65rem;
+}
+
+.bb-filing-part-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  border-radius: 0.9rem;
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.bb-filing-part-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.4), 0 10px 26px rgba(2, 6, 23, 0.6);
+}
+
+.bb-filing-microcopy {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: #fde68a;
+  max-width: 390px;
+}
+
+.bb-filing-bin-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.95rem;
+  border-radius: var(--bb-radius-lg);
+  background: rgba(11, 17, 32, 0.72);
+  border: 1.5px solid var(--bb-cyan-border);
+}
+
+.bb-filing-bin-title {
+  font-family: var(--bb-font-mono);
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bb-cyan);
+}
+
+.bb-bin-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.bb-bin-stepper-btn {
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: var(--bb-radius-md);
+  border: 1.5px solid var(--bb-cyan-border);
+  background: var(--bb-surface);
+  color: var(--bb-text);
+  font-size: 1.4rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.bb-bin-stepper-btn:hover {
+  background: var(--bb-cyan-soft);
+  border-color: var(--bb-cyan);
+}
+
+.bb-bin-stepper-input {
+  width: 78px;
+  min-height: 52px;
+  text-align: center;
+  border-radius: var(--bb-radius-md);
+  border: 2px solid var(--bb-cyan);
+  background: var(--bb-bg);
+  color: #f8fafc;
+  font-family: var(--bb-font-mono);
+  font-size: 1.65rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+/* Status Segmented Toggle (2 columns) */
+.bb-segmented-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.bb-seg-status--available.is-selected {
+  background: var(--bb-keep);
+  border-color: #6ee7b7;
+  color: #022c22;
+}
+
+.bb-seg-status--reserved.is-selected {
+  background: var(--bb-amber);
+  border-color: #fde68a;
+  color: #0f172a;
+}
+
+/* AI Project-Planner Export Modal Preview */
+.bb-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 48px;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--bb-radius-md);
+  background: var(--bb-bg-deep);
+  border: 1px solid var(--bb-border);
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--bb-text-secondary);
+}
+
+.bb-checkbox-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--bb-cyan);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.bb-md-preview-details {
+  border: 1px solid var(--bb-border);
+  border-radius: var(--bb-radius-md);
+  background: var(--bb-bg-deep);
+  overflow: hidden;
+}
+
+.bb-md-preview-details summary {
+  padding: 0.7rem 0.9rem;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--bb-cyan);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bb-md-preview-pre {
+  margin: 0;
+  padding: 0.85rem;
+  border-top: 1px solid var(--bb-border);
+  max-height: 220px;
+  overflow: auto;
+  font-family: var(--bb-font-mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+  white-space: pre;
+}
+
+/* Danger Zone Card (Settings Modal) */
+.bb-danger-zone {
+  border-radius: var(--bb-radius-lg);
+  border: 1.5px solid rgba(239, 68, 68, 0.5);
+  background: rgba(127, 29, 29, 0.22);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.bb-danger-zone-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #fca5a5;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 /* Print friendliness for inventory reference */
 @media print {
   body {

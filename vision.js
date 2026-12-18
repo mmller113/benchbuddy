@@ -35,11 +35,13 @@ Return ONLY valid JSON matching this exact structure:
 * \`partName\`: Concise, recognizable common name of the module/board.
 * \`mainChip\`: Primary IC(s) or active component markings visible or standard on this board (or "Unknown / Discrete" if none).
 * \`category\`: Must be exactly one of: \`Microcontroller\`, \`Sensor\`, \`Power\`, \`Display\`, \`Wireless / RF\`, \`Motor / Driver\`, \`Audio\`, \`Interface / Adapter\`, \`Passive / Misc\`.
+* \`interfaceBus\`: Short interface summary (e.g., \`I2C\`, \`SPI\`, \`UART\`, \`GPIO / PWM\`, \`Analog\`, \`Power Only\`, \`USB\`).
+* \`operatingVoltage\`: Concise voltage spec (e.g., \`3.3V Only\`, \`3.3V - 5V\`, \`5V USB In -> 3.3V Out\`).
 * \`summary\`: 1–2 plain-English sentences explaining clearly what this board does without marketing fluff.
 * \`projectIdeas\`: 1–2 concrete, practical maker project uses (e.g., battery sensors, ESP32/Arduino gadgets, E-ink displays, home automation).
-* \`specsAndPinout\`: Concise summary of supply voltage, communication bus (I2C, SPI, UART, GPIO, Analog), and key pin meanings visible on the board.
+* \`specsAndPinout\`: Concise summary of supply voltage, communication bus, I2C addresses if standard, and key pin labels visible on the board.
 * \`logicVoltageWarning\`: Explicit safety note about 3.3V vs 5V power and logic compatibility (e.g., "Safe for 3.3V ESP32" or "WARNING: 5V logic output—use level shifter with 3.3V MCUs").
-* \`verdict\`: Must be exactly \`KEEP\`, \`MAYBE\`, or \`TOSS\`. Be candid and practical! Flag crusty 12-year-old obsolete modules (like flaky early Bluetooth 2.0 boards, counterfeit Prolific USB-serial chips with broken Windows 11 drivers, or ancient Wi-Fi modules completely outclassed by a $3 ESP32) as \`TOSS\` or \`MAYBE\`.
+* \`verdict\`: Must be exactly \`KEEP\`, \`MAYBE\`, or \`TOSS\`. Be candid and practical! Flag crusty 12-year-old obsolete modules (like early Bluetooth 2.0 serial boards, counterfeit Prolific USB-serial chips with broken Windows 11 drivers, or ancient Wi-Fi modules outclassed by a $3 ESP32) as \`TOSS\` or \`MAYBE\`.
 * \`verdictReason\`: Direct 1-sentence justification for the KEEP, MAYBE, or TOSS rating.`;
 
 /**
@@ -783,6 +785,8 @@ function normalizeVerdict(raw) {
  *   partName: string,
  *   mainChip: string,
  *   category: string,
+ *   interfaceBus: string,
+ *   operatingVoltage: string,
  *   summary: string,
  *   projectIdeas: string,
  *   specsAndPinout: string,
@@ -844,7 +848,7 @@ export async function analyzeBoardImages({
   }
 
   promptLines.push(
-    'Return ONLY valid JSON with all 9 required fields: partName, mainChip, category, summary, projectIdeas, specsAndPinout, logicVoltageWarning, verdict, verdictReason.'
+    'Return ONLY valid JSON with all 11 required fields: partName, mainChip, category, interfaceBus, operatingVoltage, summary, projectIdeas, specsAndPinout, logicVoltageWarning, verdict, verdictReason.'
   );
 
   const userParts = [
@@ -872,6 +876,8 @@ export async function analyzeBoardImages({
       partName: { type: 'STRING' },
       mainChip: { type: 'STRING' },
       category: { type: 'STRING', enum: [...CATEGORIES] },
+      interfaceBus: { type: 'STRING' },
+      operatingVoltage: { type: 'STRING' },
       summary: { type: 'STRING' },
       projectIdeas: { type: 'STRING' },
       specsAndPinout: { type: 'STRING' },
@@ -883,6 +889,8 @@ export async function analyzeBoardImages({
       'partName',
       'mainChip',
       'category',
+      'interfaceBus',
+      'operatingVoltage',
       'summary',
       'projectIdeas',
       'specsAndPinout',
@@ -921,6 +929,8 @@ export async function analyzeBoardImages({
     partName: cleanStringField(parsed.partName, 'Unidentified Circuit Board'),
     mainChip: cleanStringField(parsed.mainChip, 'Unknown / Discrete'),
     category: normalizeCategory(parsed.category),
+    interfaceBus: cleanStringField(parsed.interfaceBus, 'Unknown / Check Silkscreen'),
+    operatingVoltage: cleanStringField(parsed.operatingVoltage, 'Verify Voltage (3.3V / 5V)'),
     summary: cleanStringField(
       parsed.summary,
       'Could not determine full function from the photo; verify chip markings manually.'

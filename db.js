@@ -1,17 +1,22 @@
 /**
- * BenchBuddy — Local IndexedDB Storage & Sharpie-Bleed-Safe ID Layer
+ * BenchBuddy v2.0 — Local IndexedDB Storage, Sequential Part IDs & Sticky Bin Layer
  *
- * Manages offline-first storage in IndexedDB (`BenchBuddyDB` / `parts`),
- * enforces the BenchBuddy Part schema, generates collision-free 4-character
- * Sharpie-safe IDs, and reports local storage usage.
+ * Manages offline-first storage in IndexedDB (`BenchBuddyDB_v2` / `parts`),
+ * enforces the BenchBuddy v2.0 Part schema, allocates strictly upward 4-digit
+ * sequential Part IDs (`0001`–`9999`), persists sticky 2-digit Bins (`01`–`99`),
+ * provides Factory Reset, and reports local storage usage.
  */
 
-export const DB_NAME = 'BenchBuddyDB';
+export const APP_VERSION = '2.0';
+export const DB_NAME = 'BenchBuddyDB_v2';
 export const DB_VERSION = 1;
 export const STORE_NAME = 'parts';
 
-// Strictly excludes 0/O, 1/I/L, 2/Z, 5/S, 8/B to prevent Sharpie bleed ambiguity
-export const SHARPIE_ALPHABET = '34679ACDEFGHJKMNPQRTUVWXY';
+export const LAST_BIN_STORAGE_KEY = 'benchbuddy_last_bin';
+export const DEFAULT_BIN = '01';
+
+const LEGACY_DB_NAME = 'BenchBuddyDB';
+const API_KEY_STORAGE_KEY = 'benchbuddy_gemini_api_key';
 
 export const CATEGORIES = [
   'Microcontroller',
@@ -27,49 +32,174 @@ export const CATEGORIES = [
 
 export const VERDICTS = ['KEEP', 'MAYBE', 'TOSS'];
 
-const SHARPIE_SET = new Set(SHARPIE_ALPHABET.split(''));
+export const STATUS_TAGS = ['Available', 'Reserved / In Project'];
+
 const CATEGORY_LOOKUP = new Map(CATEGORIES.map((c) => [c.toLowerCase(), c]));
 const VERDICT_LOOKUP = new Map(VERDICTS.map((v) => [v.toUpperCase(), v]));
+const STATUS_LOOKUP = new Map(STATUS_TAGS.map((s) => [s.toLowerCase(), s]));
 
 let dbPromise = null;
 
-/**
- * Returns true iff `id` is a 4-character string (after trimming/uppercasing)
- * where every character belongs to `SHARPIE_ALPHABET`.
- * @param {unknown} id
- * @returns {boolean}
- */
-export function isValidSharpieId(id) {
-  if (typeof id !== 'string') return false;
-  const normalized = id.trim().toUpperCase();
-  if (normalized.length !== 4) return false;
-  for (let i = 0; i < 4; i++) {
-    if (!SHARPIE_SET.has(normalized[i])) return false;
-  }
-  return true;
-}
+// ---------------------------------------------------------------------------
+// Sequential 4-Digit Part ID Helpers (`0001`–`9999`)
+// ---------------------------------------------------------------------------
 
 /**
- * Uppercases `raw`, strips any character not in `SHARPIE_ALPHABET`,
- * and slices to at most 4 characters.
+ * Extracts digits from `raw`; if the resulting integer is in `1..9999`,
+ * returns a zero-padded 4-digit string (`'0001'`..`'9999'`), else `''`.
  * @param {unknown} raw
  * @returns {string}
  */
-export function sanitizeSharpieId(raw) {
+export function formatPartId(raw) {
   if (raw === null || raw === undefined) return '';
-  const upper = String(raw).toUpperCase();
-  let out = '';
-  for (let i = 0; i < upper.length && out.length < 4; i++) {
-    const ch = upper[i];
-    if (SHARPIE_SET.has(ch)) {
-      out += ch;
-    }
+  let num;
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw)) return '';
+    num = raw;
+  } else {
+    const digits = String(raw).replace(/\D/g, '');
+    if (!digits) return '';
+    num = parseInt(digits, 10);
   }
-  return out;
+  if (!Number.isFinite(num) || num < 1 || num > 9999) return '';
+  return String(num).padStart(4, '0');
 }
 
 /**
- * Normalizes a string field safely.
+ * Returns true iff `id` is a 4-digit numeric string from `'0001'` to `'9999'`.
+ * @param {unknown} id
+ * @returns {boolean}
+ */
+export function isValidPartId(id) {
+  if (typeof id !== 'string') return false;
+  return /^\d{4}$/.test(id) && Number(id) >= 1;
+}
+
+/**
+ * Strips non-digit characters and slices to at most 4 characters for live input editing.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function sanitizePartIdInput(raw) {
+  if (raw === null || raw === undefined) return '';
+  return String(raw).replace(/\D/g, '').slice(0, 4);
+}
+
+/**
+ * Computes the next strictly upward sequential 4-digit Part ID (`Highest + 1`)
+ * across all records in `BenchBuddyDB_v2`. Defaults to `'0001'` when empty and
+ * NEVER auto-fills deleted gaps. Throws if `max >= 9999`.
+ * @returns {Promise<string>}
+ */
+export async function getNextSequentialPartId() {
+  let max = 0;
+
+  if (typeof indexedDB !== 'undefined') {
+    const existing = await getExistingIds();
+    for (const id of existing) {
+      if (isValidPartId(id)) {
+        const n = Number(id);
+        if (n > max) max = n;
+      }
+    }
+  }
+
+  if (max >= 9999) {
+    throw new Error('Part ID limit reached (#9999). Cannot auto-increment beyond 9999.');
+  }
+
+  return String(max + 1).padStart(4, '0');
+}
+
+// ---------------------------------------------------------------------------
+// Sticky 2-Digit Bin Helpers (`01`–`99`)
+// ---------------------------------------------------------------------------
+
+/**
+ * Clamps a numeric bin value into `1..99` and returns a 2-digit zero-padded string
+ * (`'01'`..`'99'`). Falls back to `'01'` for invalid/empty inputs.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function formatBinNumber(raw) {
+  if (raw === null || raw === undefined) return DEFAULT_BIN;
+  let num;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return DEFAULT_BIN;
+    num = raw;
+  } else {
+    const str = String(raw).trim();
+    if (!str) return DEFAULT_BIN;
+    const signedMatch = str.match(/-?\d+/);
+    if (!signedMatch) return DEFAULT_BIN;
+    num = parseInt(signedMatch[0], 10);
+  }
+  if (!Number.isFinite(num)) return DEFAULT_BIN;
+  const clamped = Math.min(99, Math.max(1, Math.floor(num)));
+  return String(clamped).padStart(2, '0');
+}
+
+/**
+ * Returns true iff `bin` is a 2-digit numeric string from `'01'` to `'99'`.
+ * @param {unknown} bin
+ * @returns {boolean}
+ */
+export function isValidBinNumber(bin) {
+  if (typeof bin !== 'string') return false;
+  if (!/^\d{2}$/.test(bin)) return false;
+  const n = Number(bin);
+  return n >= 1 && n <= 99;
+}
+
+/**
+ * Reads the sticky last-used Bin number from `localStorage` (defaults to `'01'`).
+ * @returns {string}
+ */
+export function getLastBin() {
+  if (typeof localStorage === 'undefined') return DEFAULT_BIN;
+  try {
+    const stored = localStorage.getItem(LAST_BIN_STORAGE_KEY);
+    return formatBinNumber(stored);
+  } catch {
+    return DEFAULT_BIN;
+  }
+}
+
+/**
+ * Persists the sticky last-used Bin number to `localStorage` and returns the formatted string.
+ * @param {unknown} bin
+ * @returns {string}
+ */
+export function setLastBin(bin) {
+  const formatted = formatBinNumber(bin);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(LAST_BIN_STORAGE_KEY, formatted);
+    } catch {
+      // Ignore storage quota or private-mode restrictions
+    }
+  }
+  return formatted;
+}
+
+// ---------------------------------------------------------------------------
+// Schema Normalization & Status Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns the effective display/export availability status for a part.
+ * @param {{ quantity?: number, statusTag?: string } | null | undefined} part
+ * @returns {'Out of Stock (0)' | 'Reserved / In Project' | 'Available'}
+ */
+export function getEffectiveStatus(part) {
+  if (Number(part?.quantity) <= 0) {
+    return 'Out of Stock (0)';
+  }
+  return part?.statusTag === 'Reserved / In Project' ? 'Reserved / In Project' : 'Available';
+}
+
+/**
+ * Normalizes a text field safely.
  * @param {unknown} val
  * @param {string} [fallback='']
  * @returns {string}
@@ -81,27 +211,16 @@ function normalizeText(val, fallback = '') {
 }
 
 /**
- * Normalizes an image Data URL string without trimming valid base64 payloads unnecessarily.
+ * Normalizes an integer count field clamped to `0..999`.
  * @param {unknown} val
- * @returns {string}
- */
-function normalizeDataUrl(val) {
-  if (typeof val !== 'string') return '';
-  const trimmed = val.trim();
-  return trimmed;
-}
-
-/**
- * Normalizes quantity to a non-negative integer, defaulting to 1 when absent/invalid.
- * @param {unknown} val
+ * @param {number} defaultVal
  * @returns {number}
  */
-function normalizeQuantity(val) {
-  if (val === undefined || val === null || val === '') return 1;
+function normalizeClampedCount(val, defaultVal) {
+  if (val === undefined || val === null || val === '') return defaultVal;
   const num = Number(val);
-  if (!Number.isFinite(num)) return 1;
-  if (num < 0) return 0;
-  return Math.floor(num);
+  if (!Number.isFinite(num)) return defaultVal;
+  return Math.min(999, Math.max(0, Math.floor(num)));
 }
 
 /**
@@ -121,7 +240,26 @@ function normalizeTimestamp(val, fallback) {
 }
 
 /**
- * Ensures a valid, complete Part object conforming strictly to the BenchBuddy schema.
+ * Normalizes a Part ID strictly if it is a pure numeric / `#`-prefixed 1–4 digit string or integer.
+ * Rejects alphanumeric legacy strings like `'K7M4'` (returns `''`).
+ * @param {unknown} raw
+ * @returns {string}
+ */
+function normalizeStrictPartId(raw) {
+  if (typeof raw === 'number') {
+    return formatPartId(raw);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^#?\d{1,4}$/.test(trimmed)) {
+      return formatPartId(trimmed);
+    }
+  }
+  return '';
+}
+
+/**
+ * Ensures a valid, complete Part object conforming strictly to the BenchBuddy v2.0 schema.
  * @param {Record<string, any>} [raw]
  * @returns {object}
  */
@@ -138,28 +276,38 @@ export function normalizePart(raw = {}) {
   const rawVerdict = normalizeText(src.verdict).toUpperCase();
   const verdict = VERDICT_LOOKUP.get(rawVerdict) || 'MAYBE';
 
-  const id = typeof src.id === 'string' ? src.id.trim().toUpperCase() : '';
+  const rawStatus = normalizeText(src.statusTag).toLowerCase();
+  const statusTag = STATUS_LOOKUP.get(rawStatus) || 'Available';
 
   return {
-    id,
+    id: normalizeStrictPartId(src.id),
+    binNumber: formatBinNumber(src.binNumber),
     createdAt,
     updatedAt,
     partName: normalizeText(src.partName),
     mainChip: normalizeText(src.mainChip),
     category,
+    interfaceBus: normalizeText(src.interfaceBus),
+    operatingVoltage: normalizeText(src.operatingVoltage),
     summary: normalizeText(src.summary),
     projectIdeas: normalizeText(src.projectIdeas),
     specsAndPinout: normalizeText(src.specsAndPinout),
     logicVoltageWarning: normalizeText(src.logicVoltageWarning),
     verdict,
     verdictReason: normalizeText(src.verdictReason),
-    quantity: normalizeQuantity(src.quantity),
+    quantity: normalizeClampedCount(src.quantity, 1),
+    inUseCount: normalizeClampedCount(src.inUseCount, 0),
+    statusTag,
     clueUsed: normalizeText(src.clueUsed),
     personalNotes: normalizeText(src.personalNotes),
-    frontImageDataUrl: normalizeDataUrl(src.frontImageDataUrl),
-    backImageDataUrl: normalizeDataUrl(src.backImageDataUrl),
+    frontImageDataUrl: typeof src.frontImageDataUrl === 'string' ? src.frontImageDataUrl.trim() : '',
+    backImageDataUrl: typeof src.backImageDataUrl === 'string' ? src.backImageDataUrl.trim() : '',
   };
 }
+
+// ---------------------------------------------------------------------------
+// IndexedDB Infrastructure
+// ---------------------------------------------------------------------------
 
 /**
  * Dispatches the `benchbuddy:inventory-changed` window event when running in a browser.
@@ -202,7 +350,26 @@ function transactionDone(tx) {
 }
 
 /**
- * Opens (and initializes/upgrades if needed) the `BenchBuddyDB` IndexedDB database.
+ * Best-effort, fire-and-forget deletion of legacy v1 `BenchBuddyDB` so old v1 test
+ * photos do not occupy phone storage.
+ */
+function cleanupLegacyV1Database() {
+  if (typeof indexedDB === 'undefined' || typeof indexedDB.deleteDatabase !== 'function') {
+    return;
+  }
+  try {
+    const req = indexedDB.deleteDatabase(LEGACY_DB_NAME);
+    if (req && typeof req === 'object') {
+      req.onerror = () => {};
+      req.onblocked = () => {};
+    }
+  } catch {
+    // Best-effort cleanup only
+  }
+}
+
+/**
+ * Opens (and initializes/upgrades if needed) the `BenchBuddyDB_v2` IndexedDB database.
  * @returns {Promise<IDBDatabase>}
  */
 export async function openDB() {
@@ -226,18 +393,15 @@ export async function openDB() {
         store = event.target.transaction.objectStore(STORE_NAME);
       }
 
-      if (!store.indexNames.contains('createdAt')) {
-        store.createIndex('createdAt', 'createdAt', { unique: false });
+      const indexNames = ['binNumber', 'createdAt', 'updatedAt', 'category', 'verdict', 'statusTag'];
+      for (const idx of indexNames) {
+        if (!store.indexNames.contains(idx)) {
+          store.createIndex(idx, idx, { unique: false });
+        }
       }
-      if (!store.indexNames.contains('updatedAt')) {
-        store.createIndex('updatedAt', 'updatedAt', { unique: false });
-      }
-      if (!store.indexNames.contains('category')) {
-        store.createIndex('category', 'category', { unique: false });
-      }
-      if (!store.indexNames.contains('verdict')) {
-        store.createIndex('verdict', 'verdict', { unique: false });
-      }
+
+      // Clean up legacy v1 BenchBuddyDB in the background on first v2 initialization
+      cleanupLegacyV1Database();
     };
 
     request.onsuccess = () => {
@@ -254,20 +418,25 @@ export async function openDB() {
 
     request.onerror = () => {
       dbPromise = null;
-      reject(request.error || new Error('Failed to open BenchBuddyDB'));
+      reject(request.error || new Error(`Failed to open ${DB_NAME}`));
     };
 
     request.onblocked = () => {
       dbPromise = null;
-      reject(new Error('BenchBuddyDB open request was blocked by another tab'));
+      reject(new Error(`${DB_NAME} open request was blocked by another tab`));
     };
   });
 
   return dbPromise;
 }
 
+// ---------------------------------------------------------------------------
+// CRUD Operations & Factory Reset
+// ---------------------------------------------------------------------------
+
 /**
- * Returns all saved parts sorted by `createdAt` descending (newest first).
+ * Returns all saved parts sorted by `binNumber` ascending (`01` -> `99`),
+ * then numeric `id` ascending (`0001` -> `9999`).
  * @returns {Promise<object[]>}
  */
 export async function getAllParts() {
@@ -279,21 +448,21 @@ export async function getAllParts() {
   return rawParts
     .map((part) => normalizePart(part))
     .sort((a, b) => {
-      const timeA = Date.parse(a.createdAt) || 0;
-      const timeB = Date.parse(b.createdAt) || 0;
-      if (timeB !== timeA) return timeB - timeA;
-      return (b.createdAt || '').localeCompare(a.createdAt || '') || a.id.localeCompare(b.id);
+      const binDiff = Number(a.binNumber) - Number(b.binNumber);
+      if (binDiff !== 0) return binDiff;
+      const idDiff = Number(a.id) - Number(b.id);
+      if (idDiff !== 0) return idDiff;
+      return a.id.localeCompare(b.id);
     });
 }
 
 /**
- * Returns a single part by its uppercase Sharpie ID, or `null` if not found.
- * @param {string} id
+ * Returns a single part by its 4-digit Part ID (or numeric equivalent), or `null`.
+ * @param {string | number} id
  * @returns {Promise<object | null>}
  */
 export async function getPart(id) {
-  if (typeof id !== 'string') return null;
-  const key = id.trim().toUpperCase();
+  const key = formatPartId(id);
   if (!key) return null;
 
   const db = await openDB();
@@ -305,15 +474,15 @@ export async function getPart(id) {
 
 /**
  * Saves (inserts or updates) a single part record in IndexedDB.
- * Preserves existing `createdAt` on update, refreshes `updatedAt`, and
- * dispatches `benchbuddy:inventory-changed`.
+ * Preserves existing `createdAt` on update, refreshes `updatedAt`, updates the
+ * sticky last-used Bin (`setLastBin`), and dispatches `benchbuddy:inventory-changed`.
  * @param {Record<string, any>} part
  * @returns {Promise<object>}
  */
 export async function savePart(part) {
   const normalized = normalizePart(part);
-  if (!normalized.id) {
-    normalized.id = await generateUniqueSharpieId();
+  if (!isValidPartId(normalized.id)) {
+    normalized.id = await getNextSequentialPartId();
   }
 
   const db = await openDB();
@@ -337,7 +506,8 @@ export async function savePart(part) {
   store.put(record);
   await transactionDone(tx);
 
-  dispatchInventoryChanged({ action: 'save', id: record.id });
+  setLastBin(record.binNumber);
+  dispatchInventoryChanged({ action: 'save', id: record.id, binNumber: record.binNumber });
   return record;
 }
 
@@ -350,15 +520,38 @@ export async function savePart(part) {
  */
 export async function savePartsBulk(parts, { replace = false } = {}) {
   const list = Array.isArray(parts) ? parts : [];
+  const existingIds = replace ? new Set() : await getExistingIds();
+
+  let maxId = 0;
+  for (const id of existingIds) {
+    if (isValidPartId(id)) {
+      const n = Number(id);
+      if (n > maxId) maxId = n;
+    }
+  }
+  for (const raw of list) {
+    const candidate = normalizeStrictPartId(raw?.id);
+    if (isValidPartId(candidate)) {
+      const n = Number(candidate);
+      if (n > maxId) maxId = n;
+    }
+  }
+
+  const usedIds = new Set(existingIds);
   const prepared = [];
-  const batchIds = new Set();
 
   for (const raw of list) {
     const normalized = normalizePart(raw);
-    if (!normalized.id) {
-      normalized.id = await generateUniqueSharpieId(batchIds);
+    if (!isValidPartId(normalized.id)) {
+      do {
+        maxId += 1;
+        if (maxId > 9999) {
+          throw new Error('Part ID limit reached (#9999) during bulk save.');
+        }
+        normalized.id = String(maxId).padStart(4, '0');
+      } while (usedIds.has(normalized.id));
     }
-    batchIds.add(normalized.id);
+    usedIds.add(normalized.id);
     prepared.push(normalized);
   }
 
@@ -385,13 +578,12 @@ export async function savePartsBulk(parts, { replace = false } = {}) {
 }
 
 /**
- * Deletes a single part by uppercase ID and dispatches `benchbuddy:inventory-changed`.
- * @param {string} id
+ * Deletes a single part by Part ID and dispatches `benchbuddy:inventory-changed`.
+ * @param {string | number} id
  * @returns {Promise<void>}
  */
 export async function deletePart(id) {
-  if (typeof id !== 'string') return;
-  const key = id.trim().toUpperCase();
+  const key = formatPartId(id);
   if (!key) return;
 
   const db = await openDB();
@@ -404,7 +596,7 @@ export async function deletePart(id) {
 }
 
 /**
- * Clears all parts from IndexedDB and dispatches `benchbuddy:inventory-changed`.
+ * Clears all parts from `BenchBuddyDB_v2` and dispatches `benchbuddy:inventory-changed`.
  * @returns {Promise<void>}
  */
 export async function clearAllParts() {
@@ -418,7 +610,7 @@ export async function clearAllParts() {
 }
 
 /**
- * Returns a Set of all existing uppercase Sharpie IDs in IndexedDB.
+ * Returns a Set of all existing Part IDs in `BenchBuddyDB_v2`.
  * @returns {Promise<Set<string>>}
  */
 export async function getExistingIds() {
@@ -426,95 +618,53 @@ export async function getExistingIds() {
   const tx = db.transaction(STORE_NAME, 'readonly');
   const store = tx.objectStore(STORE_NAME);
   const keys = await requestToPromise(store.getAllKeys());
-  return new Set(keys.map((k) => String(k).trim().toUpperCase()));
+  return new Set(keys.map((k) => String(k).trim()));
 }
 
 /**
- * Generates a single random 4-character ID strictly from `SHARPIE_ALPHABET`
- * using rejection sampling with `crypto.getRandomValues` (falling back to `Math.random`).
- * @returns {string}
+ * Factory Reset: wipes all records in `BenchBuddyDB_v2`, best-effort deletes legacy
+ * `BenchBuddyDB`, resets sticky bin to `'01'`, optionally clears the stored Gemini
+ * API key when `keepApiKey === false`, and dispatches `benchbuddy:inventory-changed`.
+ * @param {{ keepApiKey?: boolean }} [options]
+ * @returns {Promise<{ ok: true }>}
  */
-function randomSharpieCandidate() {
-  const alphabetLen = SHARPIE_ALPHABET.length;
-  let id = '';
-
-  if (
-    typeof globalThis !== 'undefined' &&
-    globalThis.crypto &&
-    typeof globalThis.crypto.getRandomValues === 'function'
-  ) {
-    const limit = 256 - (256 % alphabetLen);
-    const buf = new Uint8Array(8);
-    while (id.length < 4) {
-      globalThis.crypto.getRandomValues(buf);
-      for (let i = 0; i < buf.length && id.length < 4; i++) {
-        if (buf[i] < limit) {
-          id += SHARPIE_ALPHABET[buf[i] % alphabetLen];
-        }
-      }
-    }
-    return id;
-  }
-
-  for (let i = 0; i < 4; i++) {
-    id += SHARPIE_ALPHABET[Math.floor(Math.random() * alphabetLen)];
-  }
-  return id;
-}
-
-/**
- * Generates a random, collision-free 4-character Sharpie-safe ID.
- * Checks against both IndexedDB `getExistingIds()` and `excludeIds`.
- * @param {Iterable<string> | string} [excludeIds=[]]
- * @returns {Promise<string>}
- */
-export async function generateUniqueSharpieId(excludeIds = []) {
-  const blocked = new Set();
-
-  if (typeof excludeIds === 'string') {
-    const norm = excludeIds.trim().toUpperCase();
-    if (norm) blocked.add(norm);
-  } else if (excludeIds && typeof excludeIds[Symbol.iterator] === 'function') {
-    for (const item of excludeIds) {
-      if (typeof item === 'string' && item.trim()) {
-        blocked.add(item.trim().toUpperCase());
-      }
-    }
-  }
-
+export async function factoryResetAllData({ keepApiKey = true } = {}) {
   if (typeof indexedDB !== 'undefined') {
+    const db = await openDB();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).clear();
+    await transactionDone(tx);
+
+    cleanupLegacyV1Database();
+  }
+
+  setLastBin(DEFAULT_BIN);
+
+  if (keepApiKey === false && typeof localStorage !== 'undefined') {
     try {
-      const existing = await getExistingIds();
-      for (const id of existing) {
-        blocked.add(id);
-      }
+      localStorage.removeItem(API_KEY_STORAGE_KEY);
     } catch {
-      // Allow ID generation even if IndexedDB is unavailable in test environments
+      // Ignore storage errors
     }
   }
 
-  const maxAttempts = 5000;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const candidate = randomSharpieCandidate();
-    if (!blocked.has(candidate)) {
-      return candidate;
-    }
-  }
-
-  throw new Error('Unable to generate a unique Sharpie ID: keyspace exhausted.');
+  dispatchInventoryChanged({ action: 'factory-reset', keepApiKey: Boolean(keepApiKey) });
+  return { ok: true };
 }
 
 /**
- * Computes exact UTF-8 byte usage across all stored parts & images and
- * queries `navigator.storage.estimate()` when available.
- * @returns {Promise<{ partCount: number, estimatedBytes: number, usageBytes: number | null, quotaBytes: number | null }>}
+ * Computes exact UTF-8 byte usage across all stored parts & images, counts distinct
+ * populated bins, and queries `navigator.storage.estimate()` when available.
+ * @returns {Promise<{ partCount: number, binCount: number, estimatedBytes: number, usageBytes: number | null, quotaBytes: number | null }>}
  */
 export async function getStorageStats() {
   const parts = await getAllParts();
   const encoder = new TextEncoder();
+  const bins = new Set();
 
   let estimatedBytes = 0;
   for (const part of parts) {
+    bins.add(part.binNumber);
     estimatedBytes += encoder.encode(JSON.stringify(part)).length;
   }
 
@@ -537,6 +687,7 @@ export async function getStorageStats() {
 
   return {
     partCount: parts.length,
+    binCount: bins.size,
     estimatedBytes,
     usageBytes,
     quotaBytes,
